@@ -1,0 +1,192 @@
+import AVFoundation
+import Observation
+import UIKit
+
+struct VideoMode: Hashable, Identifiable {
+    let width: Int32
+    let height: Int32
+    let fps: Double
+
+    var id: String { "\(width)x\(height)@\(fps)" }
+    var label: String { "\(width)×\(height) · \(Int(fps.rounded())) fps" }
+}
+
+@Observable
+@MainActor
+final class CaptureManager: NSObject {
+    enum Status: Equatable {
+        case idle
+        case needsPermission
+        case denied
+        case waitingForDevice
+        case running
+        case demo
+    }
+
+    private(set) var status: Status = .idle
+    private(set) var deviceName: String?
+    private(set) var modes: [VideoMode] = []
+    private(set) var activeMode: VideoMode?
+    var demoEnabled = false {
+        didSet { Task { await refresh() } }
+    }
+
+    let frames = FrameBox()
+
+    @ObservationIgnored private let session = AVCaptureSession()
+    @ObservationIgnored private let output = AVCaptureVideoDataOutput()
+    @ObservationIgnored private let queue = DispatchQueue(label: "lumen.capture", qos: .userInteractive)
+    @ObservationIgnored private var device: AVCaptureDevice?
+    @ObservationIgnored private var demo: TestPatternSource?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+
+    override init() {
+        super.init()
+        output.alwaysDiscardsLateVideoFrames = true
+        output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+        output.setSampleBufferDelegate(self, queue: queue)
+        session.sessionPreset = .inputPriority
+        if session.canAddOutput(output) { session.addOutput(output) }
+
+        let nc = NotificationCenter.default
+        for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
+            observers.append(nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in await self?.refresh() }
+            })
+        }
+    }
+
+    func start() async {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .notDetermined:
+            status = .needsPermission
+            _ = await AVCaptureDevice.requestAccess(for: .video)
+        case .denied, .restricted:
+            status = .denied
+        default:
+            break
+        }
+        await refresh()
+    }
+
+    func select(_ mode: VideoMode) {
+        guard let device else { return }
+        apply(mode, to: device)
+    }
+
+    private func refresh() async {
+        if demoEnabled {
+            stopSession()
+            startDemo()
+            return
+        }
+        stopDemo()
+
+        guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else {
+            status = .denied
+            return
+        }
+        let found = AVCaptureDevice.DiscoverySession(deviceTypes: [.external], mediaType: .video, position: .unspecified).devices.first
+        guard let found else {
+            stopSession()
+            device = nil
+            deviceName = nil
+            modes = []
+            activeMode = nil
+            status = .waitingForDevice
+            return
+        }
+        if found.uniqueID == device?.uniqueID, session.isRunning {
+            status = .running
+            return
+        }
+        attach(found)
+    }
+
+    private func attach(_ newDevice: AVCaptureDevice) {
+        session.beginConfiguration()
+        session.inputs.forEach { session.removeInput($0) }
+        if let input = try? AVCaptureDeviceInput(device: newDevice), session.canAddInput(input) {
+            session.addInput(input)
+        }
+        session.commitConfiguration()
+
+        device = newDevice
+        deviceName = newDevice.localizedName
+        modes = Self.modes(for: newDevice)
+        if let best = Self.preferredMode(in: modes) { apply(best, to: newDevice) }
+
+        let running = session
+        queue.async { running.startRunning() }
+        UIApplication.shared.isIdleTimerDisabled = true
+        status = .running
+    }
+
+    private func apply(_ mode: VideoMode, to device: AVCaptureDevice) {
+        guard let format = device.formats.first(where: {
+            let d = CMVideoFormatDescriptionGetDimensions($0.formatDescription)
+            return d.width == mode.width && d.height == mode.height
+                && $0.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= mode.fps - 0.01 }
+        }) else { return }
+        do {
+            try device.lockForConfiguration()
+            device.activeFormat = format
+            let duration = CMTime(value: 1000, timescale: CMTimeScale(mode.fps * 1000))
+            device.activeVideoMinFrameDuration = duration
+            device.activeVideoMaxFrameDuration = duration
+            device.unlockForConfiguration()
+            activeMode = mode
+        } catch {
+            activeMode = nil
+        }
+    }
+
+    private func stopSession() {
+        let session = self.session
+        if session.isRunning { queue.async { session.stopRunning() } }
+        frames.clear()
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+
+    private func startDemo() {
+        guard demo == nil else { return }
+        let source = TestPatternSource(frames: frames)
+        source.start()
+        demo = source
+        deviceName = "Test Pattern"
+        modes = []
+        activeMode = VideoMode(width: Int32(TestPatternSource.size.width), height: Int32(TestPatternSource.size.height), fps: 60)
+        UIApplication.shared.isIdleTimerDisabled = true
+        status = .demo
+    }
+
+    private func stopDemo() {
+        guard let demo else { return }
+        demo.stop()
+        self.demo = nil
+        frames.clear()
+    }
+
+    nonisolated static func modes(for device: AVCaptureDevice) -> [VideoMode] {
+        var set = Set<VideoMode>()
+        for format in device.formats {
+            let d = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+            for range in format.videoSupportedFrameRateRanges {
+                set.insert(VideoMode(width: d.width, height: d.height, fps: range.maxFrameRate.rounded()))
+            }
+        }
+        return set.sorted { ($0.width * $0.height, $0.fps) > ($1.width * $1.height, $1.fps) }
+    }
+
+    /// 1080p at the highest frame rate, falling back to the largest mode the card offers.
+    nonisolated static func preferredMode(in modes: [VideoMode]) -> VideoMode? {
+        modes.filter { $0.width == 1920 && $0.height == 1080 }.max { $0.fps < $1.fps } ?? modes.first
+    }
+}
+
+extension CaptureManager: AVCaptureVideoDataOutputSampleBufferDelegate {
+    nonisolated func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        frames.put(buffer)
+    }
+}
