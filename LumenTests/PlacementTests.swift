@@ -43,6 +43,54 @@ final class PlacementTests: XCTestCase {
         XCTAssertLessThanOrEqual(p.dest.width, ipad.width)
     }
 
+    func testCropTrimsEveryEdgeAndKeepsShape() {
+        let p = Placement.compute(source: hd, container: ipad, mode: .fit, framing: Framing(crop: 0.1))
+        XCTAssertEqual(p.uv.minX, 0.1, accuracy: 1e-9)
+        XCTAssertEqual(p.uv.minY, 0.1, accuracy: 1e-9)
+        XCTAssertEqual(p.uv.width, 0.8, accuracy: 1e-9)
+        XCTAssertEqual(p.uv.height, 0.8, accuracy: 1e-9)
+        XCTAssertEqual(p.dest.width / p.dest.height, 1920.0 / 1080.0, accuracy: 0.002)
+    }
+
+    func testCropIsCapped() {
+        let p = Placement.compute(source: hd, container: ipad, mode: .fit, framing: Framing(crop: 0.9))
+        XCTAssertEqual(p.uv.minX, Framing.maxCrop, accuracy: 1e-9)
+    }
+
+    func testAspectOverrideReshapesTheSource() {
+        let p = Placement.compute(source: hd, container: ipad, mode: .fit, framing: Framing(aspect: 4.0 / 3.0))
+        XCTAssertEqual(p.dest.height, 2048)
+        XCTAssertEqual(p.dest.width, 2731)
+        XCTAssertEqual(p.uv, CGRect(x: 0, y: 0, width: 1, height: 1))
+    }
+
+    func testZoomShowsTheCentreAtTwiceTheSize() {
+        let base = Placement.compute(source: hd, container: ipad, mode: .fit)
+        let p = Placement.compute(source: hd, container: ipad, mode: .fit, framing: Framing(zoom: 2))
+        XCTAssertEqual(p.dest, CGRect(origin: .zero, size: ipad))
+        XCTAssertEqual(p.uv.width, 0.5, accuracy: 1e-9)
+        // The fitted picture sits on whole pixels, so its centre can be half a pixel off the screen's.
+        XCTAssertEqual(p.uv.midX, 0.5, accuracy: 1e-3)
+        XCTAssertEqual(p.uv.midY, 0.5, accuracy: 1e-3)
+        XCTAssertEqual(p.uv.height, ipad.height / (base.dest.height * 2), accuracy: 1e-9)
+    }
+
+    func testPanStopsAtTheEdgeOfThePicture() {
+        let base = Placement.compute(source: hd, container: ipad, mode: .fit)
+        let clamped = Placement.clampedPan(CGPoint(x: 5, y: 5), zoom: 2, dest: base.dest, container: ipad)
+        XCTAssertEqual(clamped.x, 0.5, accuracy: 1e-9)
+        let p = Placement.compute(source: hd, container: ipad, mode: .fit, framing: Framing(zoom: 2, pan: CGPoint(x: 5, y: 0)))
+        XCTAssertEqual(p.uv.minX, 0, accuracy: 1e-9)
+        XCTAssertEqual(p.dest.minX, 0, accuracy: 1e-9)
+    }
+
+    func testPanIsZeroOnAnAxisThatStillFits() {
+        let tall = CGSize(width: 2048, height: 2732)
+        let base = Placement.compute(source: hd, container: tall, mode: .fit)
+        let clamped = Placement.clampedPan(CGPoint(x: 0, y: 0.3), zoom: 1.2, dest: base.dest, container: tall)
+        XCTAssertEqual(clamped.y, 0)
+    }
+
     func testDegenerateSizesReturnFullContainer() {
         let p = Placement.compute(source: .zero, container: ipad, mode: .fit)
         XCTAssertEqual(p.dest, CGRect(origin: .zero, size: ipad))
@@ -56,16 +104,77 @@ final class SettingsPersistenceTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let a = DisplaySettings(defaults: defaults)
-        a.scaleMode = .integer
-        a.retro.enabled = true
-        a.picture.saturation = 0.25
+        a.look.scaleMode = .integer
+        a.look.retro.enabled = true
+        a.look.picture.saturation = 0.25
+        a.look.aspect = .r4x3
         a.luminance = 0.4
+        a.audioDelay = 80
+        a.flipHorizontal = true
+        a.saveLook(named: "  Mine  ")
 
         let b = DisplaySettings(defaults: defaults)
-        XCTAssertEqual(b.scaleMode, .integer)
-        XCTAssertTrue(b.retro.enabled)
-        XCTAssertEqual(b.picture.saturation, 0.25)
+        XCTAssertEqual(b.look.scaleMode, .integer)
+        XCTAssertTrue(b.look.retro.enabled)
+        XCTAssertEqual(b.look.picture.saturation, 0.25)
+        XCTAssertEqual(b.look.aspect, .r4x3)
         XCTAssertEqual(b.luminance, 0.4)
+        XCTAssertEqual(b.audioDelay, 80)
+        XCTAssertTrue(b.flipHorizontal)
+        XCTAssertEqual(b.savedLooks.map(\.name), ["Mine"])
+        XCTAssertEqual(b.savedLooks.first?.look, a.look)
+    }
+
+    /// Settings written by the first release kept the look fields at the top level; they must survive the upgrade.
+    func testFirstReleaseSettingsStillLoad() throws {
+        let suite = "lumen.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let legacy = """
+        {"scaleMode":"integer","sharpPixels":true,"upscale":false,"luminance":0.5,
+         "picture":{"brightness":0,"contrast":1.2,"saturation":1,"hue":0,"gamma":1},
+         "retro":{"enabled":true,"curvature":0.1,"scanlines":0.5,"mask":0.2,"vignette":0.3},
+         "audioEnabled":false,"volume":0.7,"keepControlsVisible":true}
+        """
+        defaults.set(Data(legacy.utf8), forKey: DisplaySettings.key)
+
+        let s = DisplaySettings(defaults: defaults)
+        XCTAssertEqual(s.look.scaleMode, .integer)
+        XCTAssertTrue(s.look.sharpPixels)
+        XCTAssertTrue(s.look.retro.enabled)
+        XCTAssertEqual(s.look.retro.curvature, 0.1)
+        XCTAssertEqual(s.look.picture.contrast, 1.2)
+        XCTAssertEqual(s.luminance, 0.5)
+        XCTAssertFalse(s.audioEnabled)
+        XCTAssertEqual(s.volume, 0.7)
+        XCTAssertTrue(s.keepControlsVisible)
+        XCTAssertEqual(s.look.aspect, .source)
+        XCTAssertEqual(s.audioDelay, 0)
+    }
+
+    func testBlankLookNamesAreIgnoredAndLooksDelete() {
+        let suite = "lumen.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let s = DisplaySettings(defaults: defaults)
+        s.saveLook(named: "   ")
+        XCTAssertTrue(s.savedLooks.isEmpty)
+        s.saveLook(named: "A")
+        s.saveLook(named: "B")
+        s.deleteLooks(at: IndexSet(integer: 0))
+        XCTAssertEqual(s.savedLooks.map(\.name), ["B"])
+        XCTAssertEqual(s.allLooks.count, SavedLook.builtIn.count + 1)
+    }
+
+    func testCycleScaleModeWraps() {
+        let suite = "lumen.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let s = DisplaySettings(defaults: defaults)
+        var seen: [ScaleMode] = []
+        for _ in ScaleMode.allCases { s.cycleScaleMode(); seen.append(s.look.scaleMode) }
+        XCTAssertEqual(Set(seen), Set(ScaleMode.allCases))
+        XCTAssertEqual(s.look.scaleMode, .fit)
     }
 }
 

@@ -15,17 +15,74 @@ enum ScaleMode: String, CaseIterable, Codable, Identifiable {
     }
 }
 
+/// Crop, aspect override and the viewer's pinch-zoom, applied on top of the scale mode.
+struct Framing: Equatable {
+    var aspect: CGFloat?
+    var crop: CGFloat = 0
+    var zoom: CGFloat = 1
+    /// Offset of the zoomed picture as a fraction of the container size.
+    var pan: CGPoint = .zero
+
+    static let maxCrop: CGFloat = 0.2
+    static let maxZoom: CGFloat = 8
+}
+
 /// Where the source lands in the drawable (pixels) and which part of the source is shown (0...1 UV).
 struct Placement: Equatable {
     var dest: CGRect
     var uv: CGRect
 
-    static func compute(source: CGSize, container: CGSize, mode: ScaleMode) -> Placement {
+    static func compute(source: CGSize, container: CGSize, mode: ScaleMode, framing: Framing = Framing()) -> Placement {
         let full = CGRect(x: 0, y: 0, width: 1, height: 1)
         let bounds = CGRect(origin: .zero, size: container)
         guard source.width > 0, source.height > 0, container.width > 0, container.height > 0 else {
             return Placement(dest: bounds, uv: full)
         }
+        let crop = min(max(framing.crop, 0), Framing.maxCrop)
+        let keep = 1 - 2 * crop
+        var shown = CGSize(width: source.width * keep, height: source.height * keep)
+        if let ratio = framing.aspect, ratio > 0 { shown.width = shown.height * ratio }
+
+        var base = scaled(source: shown, container: container, mode: mode)
+        base.uv = CGRect(x: crop + base.uv.minX * keep, y: crop + base.uv.minY * keep,
+                         width: base.uv.width * keep, height: base.uv.height * keep)
+
+        let zoom = min(max(framing.zoom, 1), Framing.maxZoom)
+        guard zoom > 1.001 else { return base }
+
+        let pan = clampedPan(framing.pan, zoom: zoom, dest: base.dest, container: container)
+        let cx = container.width / 2, cy = container.height / 2
+        let content = CGRect(x: cx + (base.dest.minX - cx) * zoom + pan.x * container.width,
+                             y: cy + (base.dest.minY - cy) * zoom + pan.y * container.height,
+                             width: base.dest.width * zoom, height: base.dest.height * zoom)
+        let visible = content.intersection(bounds)
+        guard !visible.isNull, visible.width > 0, visible.height > 0 else { return base }
+
+        let uv = CGRect(x: base.uv.minX + (visible.minX - content.minX) / content.width * base.uv.width,
+                        y: base.uv.minY + (visible.minY - content.minY) / content.height * base.uv.height,
+                        width: visible.width / content.width * base.uv.width,
+                        height: visible.height / content.height * base.uv.height)
+        return Placement(dest: visible, uv: uv)
+    }
+
+    /// Keeps a zoomed picture covering the screen on any axis where it is larger than the screen, and centred otherwise.
+    static func clampedPan(_ pan: CGPoint, zoom: CGFloat, dest: CGRect, container: CGSize) -> CGPoint {
+        func axis(_ p: CGFloat, minEdge: CGFloat, length: CGFloat, total: CGFloat) -> CGFloat {
+            let c = total / 2
+            let lo = c + (minEdge - c) * zoom
+            let hi = lo + length * zoom
+            guard hi - lo > total else { return 0 }
+            let px = min(max(p * total, total - hi), -lo)
+            return px / total
+        }
+        guard container.width > 0, container.height > 0 else { return .zero }
+        return CGPoint(x: axis(pan.x, minEdge: dest.minX, length: dest.width, total: container.width),
+                       y: axis(pan.y, minEdge: dest.minY, length: dest.height, total: container.height))
+    }
+
+    private static func scaled(source: CGSize, container: CGSize, mode: ScaleMode) -> Placement {
+        let full = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let bounds = CGRect(origin: .zero, size: container)
         let sx = container.width / source.width
         let sy = container.height / source.height
 

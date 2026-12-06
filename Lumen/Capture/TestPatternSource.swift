@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreMedia
 import CoreVideo
 import QuartzCore
 
@@ -77,6 +78,6 @@ final class TestPatternSource {
         ctx.fill(CGRect(x: boxX, y: Double(h) * 0.05 + 14, width: 40, height: 40))
 
         tick += 1
-        frames.put(buffer)
+        frames.put(buffer, time: CMClockGetTime(CMClockGetHostTimeClock()))
     }
 }

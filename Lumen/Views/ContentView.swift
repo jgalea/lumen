@@ -9,6 +9,19 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var toast: String?
     @State private var hideTask: Task<Void, Never>?
+    @State private var flash = false
+
+    @State private var zoom: CGFloat = 1
+    @State private var pan: CGPoint = .zero
+    @State private var zoomStart: CGFloat?
+    @State private var panStart: CGPoint?
+    @State private var screenSize: CGSize = .zero
+    @State private var frozen = false
+
+    @State private var recorder: Recorder?
+    @State private var recordingSince: Date?
+    @State private var stats: Stats?
+
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -16,6 +29,8 @@ struct ContentView: View {
         _capture = State(initialValue: capture)
         _renderer = State(initialValue: Renderer(frames: capture.frames))
     }
+
+    private var isLive: Bool { capture.status == .running || capture.status == .demo }
 
     var body: some View {
         ZStack {
@@ -26,13 +41,22 @@ struct ContentView: View {
                     .ignoresSafeArea()
             }
 
-            if capture.status != .running && capture.status != .demo {
+            if !isLive {
                 EmptyStateView(status: capture.status, startDemo: { capture.demoEnabled = true })
             }
 
+            if flash {
+                Color.white.opacity(0.5).ignoresSafeArea().allowsHitTesting(false)
+            }
+
+            StatusBadges(recordingSince: recordingSince, frozen: frozen, zoom: zoom,
+                         stats: settings.showStats ? stats : nil)
+
             if controlsVisible || settings.keepControlsVisible {
-                ControlsBar(capture: capture, settings: settings,
-                            onSnapshot: snapshot, onSettings: { showSettings = true })
+                ControlsBar(capture: capture, settings: settings, audioLevel: audio.level,
+                            isRecording: recorder != nil, isFrozen: frozen,
+                            onSnapshot: snapshot, onRecord: toggleRecording,
+                            onFreeze: toggleFreeze, onSettings: { showSettings = true })
                     .transition(.opacity)
             }
 
@@ -42,43 +66,129 @@ struct ContentView: View {
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .background(.ultraThinMaterial, in: Capsule())
                     .frame(maxHeight: .infinity, alignment: .bottom)
-                    .padding(.bottom, 40)
+                    .padding(.bottom, 96)
                     .transition(.opacity)
             }
+
+            if !showSettings {
+                KeyboardShortcuts(actions: shortcutActions)
+            }
+        }
+        .background {
+            // Measured full-screen, like the video, so pan limits match what the renderer draws.
+            GeometryReader { g in
+                Color.clear
+                    .onAppear { screenSize = g.size }
+                    .onChange(of: g.size) { screenSize = g.size }
+            }
+            .ignoresSafeArea()
         }
         .contentShape(Rectangle())
+        // Only listen for double-taps while zoomed, so a single tap isn't held back waiting for a second one.
+        .gesture(TapGesture(count: 2).onEnded { resetZoom() }, including: zoom > 1 ? .all : .subviews)
         .onTapGesture { toggleControls() }
+        .gesture(magnify().simultaneously(with: drag()))
         .sheet(isPresented: $showSettings) {
             SettingsView(settings: settings, capture: capture,
                          upscaleSupported: renderer?.upscaleSupported ?? false,
                          maxLuminance: maxLuminance)
         }
         .task {
-            applyLaunchPreset()
+            applyLaunchOptions()
             await capture.start()
             await syncAudio()
             scheduleHide()
         }
+        .task(id: settings.showStats) { await pollStats() }
         .onChange(of: settings.audioEnabled) { Task { await syncAudio() } }
         .onChange(of: settings.volume) { audio.volume = settings.volume }
-        .onChange(of: capture.status) { Task { await syncAudio() } }
+        .onChange(of: settings.audioDelay) { audio.delay = settings.audioDelay }
+        .onChange(of: capture.status) {
+            if !isLive {
+                if recorder != nil { stopRecording() }
+                frozen = false
+                resetZoom()
+            }
+            Task { await syncAudio() }
+        }
+        .onChange(of: capture.activeMode) {
+            // A movie track can't change size, so a new format ends the recording and saves it.
+            if recorder != nil { stopRecording() }
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await capture.start(); await syncAudio() } }
-            else if phase == .background { audio.stop() }
+            if phase == .active {
+                Task { await capture.start(); await syncAudio() }
+            } else if phase == .background {
+                if recorder != nil { stopRecording() }
+                audio.stop()
+            }
         }
         .animation(.easeInOut(duration: 0.2), value: controlsVisible)
         .animation(.easeInOut(duration: 0.2), value: toast)
+        .animation(.easeOut(duration: 0.25), value: flash)
     }
 
     private var renderConfig: RenderConfig {
-        RenderConfig(scaleMode: settings.scaleMode, sharpPixels: settings.sharpPixels, upscale: settings.upscale,
-                     luminance: min(settings.luminance, maxLuminance), picture: settings.picture, retro: settings.retro)
+        RenderConfig(look: settings.look, luminance: min(settings.luminance, maxLuminance),
+                     flipHorizontal: settings.flipHorizontal, flipVertical: settings.flipVertical,
+                     zoom: zoom, pan: pan, frozen: frozen)
     }
 
     private var maxLuminance: Float {
         let screen = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen
         return Float(max(1, screen?.potentialEDRHeadroom ?? 1))
     }
+
+    private var sourceSize: CGSize {
+        guard let mode = capture.activeMode else { return .zero }
+        return CGSize(width: CGFloat(mode.width), height: CGFloat(mode.height))
+    }
+
+    // MARK: Zoom and pan
+
+    private func magnify() -> some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                let start = zoomStart ?? zoom
+                zoomStart = start
+                zoom = min(max(start * value.magnification, 1), Framing.maxZoom)
+                pan = clamp(pan)
+            }
+            .onEnded { _ in
+                zoomStart = nil
+                if zoom < 1.05 { resetZoom() }
+            }
+    }
+
+    private func drag() -> some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { value in
+                let size = screenSize
+                guard zoom > 1, size.width > 0, size.height > 0 else { return }
+                let start = panStart ?? pan
+                panStart = start
+                let moved = CGPoint(x: start.x + value.translation.width / size.width,
+                                    y: start.y + value.translation.height / size.height)
+                pan = clamp(moved)
+            }
+            .onEnded { _ in panStart = nil }
+    }
+
+    private func clamp(_ p: CGPoint) -> CGPoint {
+        let size = screenSize
+        var framing = renderConfig.framing
+        framing.zoom = 1
+        framing.pan = .zero
+        let base = Placement.compute(source: sourceSize, container: size, mode: settings.look.scaleMode, framing: framing)
+        return Placement.clampedPan(p, zoom: zoom, dest: base.dest, container: size)
+    }
+
+    private func resetZoom() {
+        zoom = 1
+        pan = .zero
+    }
+
+    // MARK: Controls
 
     private func toggleControls() {
         controlsVisible.toggle()
@@ -93,19 +203,6 @@ struct ContentView: View {
         }
     }
 
-    private func snapshot() {
-        Task {
-            do {
-                try await Snapshot.save(capture.frames.latest().0)
-                show("Saved to Photos")
-            } catch Snapshot.Failure.denied {
-                show("Allow Photos access in Settings to save screenshots")
-            } catch {
-                show("No picture to save")
-            }
-        }
-    }
-
     private func show(_ message: String) {
         toast = message
         Task {
@@ -114,28 +211,221 @@ struct ContentView: View {
         }
     }
 
+    private func toggleFreeze() {
+        guard isLive else { return }
+        frozen.toggle()
+    }
+
+    private func snapshot() {
+        guard isLive else { return }
+        let buffer = frozen ? renderer?.shownBuffer : capture.frames.latest().buffer
+        flash = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(120))
+            flash = false
+        }
+        Task {
+            do {
+                try await Snapshot.save(buffer)
+                show("Screenshot saved to Photos")
+            } catch Snapshot.Failure.denied {
+                show("Allow Photos access in Settings to save screenshots")
+            } catch {
+                show("No picture to save")
+            }
+        }
+    }
+
+    // MARK: Recording
+
+    private func toggleRecording() {
+        if recorder != nil { stopRecording() } else { startRecording() }
+    }
+
+    private func startRecording() {
+        guard isLive else { return }
+        let r = Recorder(audioFormat: audio.inputFormat)
+        capture.frames.setSink { r.appendVideo($0, time: $1) }
+        if r.recordsAudio { audio.setSink { r.appendAudio($0, time: $1) } }
+        recorder = r
+        recordingSince = Date()
+    }
+
+    private func stopRecording() {
+        guard let r = recorder else { return }
+        capture.frames.setSink(nil)
+        audio.setSink(nil)
+        recorder = nil
+        recordingSince = nil
+        // Leaving the app stops the recording; ask for time to finish writing and saving before iOS suspends it.
+        let background = UIApplication.shared.beginBackgroundTask(withName: "Save recording")
+        Task {
+            defer {
+                if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
+            }
+            do {
+                let url = try await r.finish()
+                try await Recorder.saveToPhotos(url)
+                show("Recording saved to Photos")
+            } catch Recorder.Failure.denied {
+                show("Allow Photos access in Settings to save recordings")
+            } catch {
+                show("The recording couldn't be saved")
+            }
+        }
+    }
+
+    // MARK: Audio and stats
+
     private func syncAudio() async {
         let wanted = settings.audioEnabled && capture.status == .running
         if wanted {
             audio.volume = settings.volume
+            audio.delay = settings.audioDelay
             await audio.start()
         } else {
             audio.stop()
         }
     }
 
-    /// Launch arguments for testing without a capture card, e.g. `-LumenDemo YES -LumenPreset retro`.
-    private func applyLaunchPreset() {
+    private func pollStats() async {
+        guard settings.showStats else {
+            stats = nil
+            return
+        }
+        var previous = (counters: capture.frames.counters, presented: renderer?.presented ?? 0, at: Date())
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(1))
+            let now = (counters: capture.frames.counters, presented: renderer?.presented ?? 0, at: Date())
+            let seconds = max(0.001, now.at.timeIntervalSince(previous.at))
+            stats = Stats(
+                inputFPS: Double(now.counters.delivered &- previous.counters.delivered) / seconds,
+                outputFPS: Double(now.presented &- previous.presented) / seconds,
+                dropped: now.counters.dropped,
+                latencyMS: renderer?.latency.map { $0 * 1000 })
+            previous = now
+        }
+    }
+
+    // MARK: Keyboard
+
+    private var shortcutActions: KeyboardShortcuts.Actions {
+        KeyboardShortcuts.Actions(
+            snapshot: snapshot,
+            record: toggleRecording,
+            freeze: toggleFreeze,
+            mute: { settings.audioEnabled.toggle() },
+            cycleScale: {
+                settings.cycleScaleMode()
+                show(settings.look.scaleMode.label)
+            },
+            toggleStats: { settings.showStats.toggle() },
+            resetZoom: resetZoom,
+            brighter: { settings.luminance = min(settings.luminance + 0.05, maxLuminance) },
+            dimmer: { settings.luminance = max(settings.luminance - 0.05, 0.05) },
+            settings: { showSettings = true })
+    }
+
+    // MARK: Launch options
+
+    /// Launch arguments for testing without a capture card, e.g. `-LumenDemo YES -LumenPreset retro,stats`.
+    private func applyLaunchOptions() {
         let defaults = UserDefaults.standard
         if defaults.bool(forKey: "LumenDemo") { capture.demoEnabled = true }
-        switch defaults.string(forKey: "LumenPreset") {
-        case "retro": settings.retro.enabled = true; settings.scaleMode = .integer
-        case "picture": settings.picture = PictureAdjustment(brightness: 0.05, contrast: 1.3, saturation: 0, hue: 0, gamma: 1)
-        case "dim": settings.luminance = 0.3
-        case "fill": settings.scaleMode = .fill
-        case "neutral": settings.retro.enabled = false; settings.picture = .neutral; settings.luminance = 1; settings.scaleMode = .fit
-        default: break
+        let presets = (defaults.string(forKey: "LumenPreset") ?? "").split(separator: ",").map(String.init)
+        for preset in presets {
+            switch preset {
+            case "neutral": settings.look = Look(); settings.luminance = 1; settings.flipHorizontal = false; settings.flipVertical = false; settings.showStats = false
+            case "retro": settings.look.retro.enabled = true; settings.look.scaleMode = .integer
+            case "lcd": settings.look.lcd.enabled = true; settings.look.scaleMode = .integer
+            case "picture": settings.look.picture = PictureAdjustment(brightness: 0.05, contrast: 1.3, saturation: 0, hue: 0, gamma: 1)
+            case "dim": settings.luminance = 0.3
+            case "fill": settings.look.scaleMode = .fill
+            case "aspect43": settings.look.aspect = .r4x3
+            case "crop": settings.look.crop = 0.1
+            case "mirror": settings.flipHorizontal = true
+            case "zoom": zoom = 2.5; pan = CGPoint(x: 0.2, y: 0.1)
+            case "stats": settings.showStats = true
+            case "freeze": frozen = true
+            default: break
+            }
         }
         if defaults.bool(forKey: "LumenShowSettings") { showSettings = true }
+        let recordSeconds = defaults.double(forKey: "LumenRecordSeconds")
+        if recordSeconds > 0 {
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                startRecording()
+                try? await Task.sleep(for: .seconds(recordSeconds))
+                stopRecording()
+            }
+        }
+    }
+}
+
+struct Stats: Equatable {
+    var inputFPS: Double
+    var outputFPS: Double
+    var dropped: UInt64
+    var latencyMS: Double?
+}
+
+/// Recording timer, freeze and zoom indicators, and the stats readout. Visible even when the controls are hidden.
+struct StatusBadges: View {
+    let recordingSince: Date?
+    let frozen: Bool
+    let zoom: CGFloat
+    let stats: Stats?
+
+    var body: some View {
+        VStack {
+            HStack(alignment: .top, spacing: 8) {
+                if let recordingSince {
+                    TimelineView(.periodic(from: recordingSince, by: 1)) { context in
+                        badge {
+                            Circle().fill(.red).frame(width: 10, height: 10)
+                            Text(elapsed(since: recordingSince, now: context.date)).monospacedDigit()
+                        }
+                    }
+                }
+                if frozen {
+                    badge { Image(systemName: "pause.fill"); Text("Frozen") }
+                }
+                if zoom > 1.01 {
+                    badge { Image(systemName: "plus.magnifyingglass"); Text(String(format: "%.1f×", zoom)) }
+                }
+                Spacer()
+                if let stats {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(String(format: "In %.0f fps · Out %.0f fps", stats.inputFPS, stats.outputFPS))
+                        Text(statsLine(stats))
+                    }
+                    .font(.caption.monospacedDigit())
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 84)
+            Spacer()
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func badge<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        HStack(spacing: 6) { content() }
+            .font(.callout.weight(.semibold))
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(.black.opacity(0.55), in: Capsule())
+    }
+
+    private func elapsed(since start: Date, now: Date) -> String {
+        let s = max(0, Int(now.timeIntervalSince(start)))
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+
+    private func statsLine(_ stats: Stats) -> String {
+        let latency = stats.latencyMS.map { String(format: "%.0f ms", $0) } ?? "–"
+        return "Dropped \(stats.dropped) · Delay \(latency)"
     }
 }

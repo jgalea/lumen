@@ -187,6 +187,10 @@ final class CaptureManager: NSObject {
 extension CaptureManager: AVCaptureVideoDataOutputSampleBufferDelegate {
     nonisolated func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        frames.put(buffer)
+        frames.put(buffer, time: CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
+    }
+
+    nonisolated func captureOutput(_ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        frames.noteDropped()
     }
 }

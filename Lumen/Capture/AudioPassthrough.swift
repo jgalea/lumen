@@ -1,17 +1,38 @@
 import AVFoundation
+import Observation
+import os
 
-/// Routes the capture card's USB audio input straight to the speakers.
+/// Routes the capture card's USB audio input straight to the speakers, with an optional delay to match the picture.
+/// A tap on the input feeds the level meter and, while recording, the recorder.
+@Observable
 @MainActor
 final class AudioPassthrough {
-    private let engine = AVAudioEngine()
-    private var routeObserver: NSObjectProtocol?
+    typealias Sink = @Sendable (AVAudioPCMBuffer, AVAudioTime) -> Void
+
     private(set) var isRunning = false
+    /// Format of the card's audio while passthrough runs; the recorder matches it.
+    private(set) var inputFormat: AVAudioFormat?
+    /// Peak level of the input, 0...1, updated about ten times a second.
+    private(set) var level: Float = 0
 
     var volume: Float = 1 {
         didSet { engine.mainMixerNode.outputVolume = volume }
     }
 
+    /// Milliseconds.
+    var delay: Float = 0 {
+        didSet { applyDelay() }
+    }
+
+    @ObservationIgnored private let engine = AVAudioEngine()
+    @ObservationIgnored private let delayNode = AVAudioUnitDelay()
+    @ObservationIgnored private var routeObserver: NSObjectProtocol?
+    @ObservationIgnored private let sink = OSAllocatedUnfairLock<Sink?>(initialState: nil)
+
     init() {
+        engine.attach(delayNode)
+        delayNode.feedback = 0
+        delayNode.wetDryMix = 100
         routeObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.isRunning else { return }
@@ -19,6 +40,10 @@ final class AudioPassthrough {
                 await self.start()
             }
         }
+    }
+
+    func setSink(_ newSink: Sink?) {
+        sink.withLock { $0 = newSink }
     }
 
     func start() async {
@@ -39,21 +64,62 @@ final class AudioPassthrough {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0 else { return }
-        engine.connect(input, to: engine.mainMixerNode, format: format)
+        engine.connect(input, to: delayNode, format: format)
+        engine.connect(delayNode, to: engine.mainMixerNode, format: format)
+        delayNode.lowPassCutoff = Float(format.sampleRate / 2)
+        applyDelay()
         engine.mainMixerNode.outputVolume = volume
+        installTap(on: input, format: format)
         do {
             try engine.start()
             isRunning = true
+            inputFormat = format
         } catch {
+            input.removeTap(onBus: 0)
             engine.disconnectNodeOutput(input)
+            engine.disconnectNodeOutput(delayNode)
         }
     }
 
     func stop() {
         guard isRunning else { return }
+        engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         engine.disconnectNodeOutput(engine.inputNode)
+        engine.disconnectNodeOutput(delayNode)
         isRunning = false
+        inputFormat = nil
+        level = 0
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    private func applyDelay() {
+        delayNode.delayTime = TimeInterval(max(0, delay)) / 1000
+        delayNode.bypass = delay < 1
+    }
+
+    private func installTap(on input: AVAudioInputNode, format: AVAudioFormat) {
+        let sink = self.sink
+        let meter = OSAllocatedUnfairLock(initialState: (peak: Float(0), last: CFAbsoluteTime(0)))
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, time in
+            sink.withLock { $0 }?(buffer, time)
+
+            var peak: Float = 0
+            if let channels = buffer.floatChannelData {
+                for ch in 0..<Int(buffer.format.channelCount) {
+                    for i in 0..<Int(buffer.frameLength) { peak = max(peak, abs(channels[ch][i])) }
+                }
+            }
+            let now = CFAbsoluteTimeGetCurrent()
+            let publish: Float? = meter.withLock { m in
+                m.peak = max(m.peak, peak)
+                guard now - m.last > 0.1 else { return nil }
+                defer { m.peak = 0; m.last = now }
+                return m.peak
+            }
+            if let publish {
+                Task { @MainActor in self?.level = min(1, publish) }
+            }
+        }
     }
 }

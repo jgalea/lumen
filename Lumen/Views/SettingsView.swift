@@ -6,22 +6,54 @@ struct SettingsView: View {
     let upscaleSupported: Bool
     let maxLuminance: Float
     @Environment(\.dismiss) private var dismiss
+    @State private var naming = false
+    @State private var newLookName = ""
+
+    private enum Effect: String, CaseIterable, Identifiable {
+        case none, crt, lcd
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .none: "None"
+            case .crt: "CRT"
+            case .lcd: "LCD grid"
+            }
+        }
+    }
+
+    private var effect: Binding<Effect> {
+        Binding(
+            get: { settings.look.retro.enabled ? .crt : (settings.look.lcd.enabled ? .lcd : .none) },
+            set: {
+                settings.look.retro.enabled = $0 == .crt
+                settings.look.lcd.enabled = $0 == .lcd
+            })
+    }
 
     var body: some View {
         NavigationStack {
             Form {
+                looksSection
+
                 Section("Display") {
-                    Picker("Scaling", selection: $settings.scaleMode) {
+                    Picker("Scaling", selection: $settings.look.scaleMode) {
                         ForEach(ScaleMode.allCases) { Text($0.label).tag($0) }
                     }
-                    Toggle("Sharp pixels", isOn: $settings.sharpPixels)
-                    Toggle("Upscale to screen resolution", isOn: $settings.upscale)
+                    Picker("Aspect ratio", selection: $settings.look.aspect) {
+                        ForEach(AspectMode.allCases) { Text($0.label).tag($0) }
+                    }
+                    LabeledSlider("Overscan crop", value: $settings.look.crop, range: 0...Float(Framing.maxCrop), format: percent)
+                    Toggle("Sharp pixels", isOn: $settings.look.sharpPixels)
+                    Toggle("Upscale to screen resolution", isOn: $settings.look.upscale)
                         .disabled(!upscaleSupported)
                     if !upscaleSupported {
                         Text("Upscaling needs an iPad with MetalFX support.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
+                    Toggle("Mirror", isOn: $settings.flipHorizontal)
+                    Toggle("Upside down", isOn: $settings.flipVertical)
                     Toggle("Keep controls visible", isOn: $settings.keepControlsVisible)
+                    Toggle("Show stats", isOn: $settings.showStats)
                 }
 
                 Section {
@@ -31,36 +63,50 @@ struct SettingsView: View {
                 } footer: {
                     Text(maxLuminance > 1
                          ? "Below 100% dims past the iPad's lowest setting. Above it uses the screen's HDR headroom."
-                         : "Below 100% dims past the iPad's lowest setting. This screen has no HDR headroom right now.")
+                         : "Below 100% dims past the iPad's lowest setting.")
                 }
 
-                Section {
-                    LabeledSlider("Brightness", value: $settings.picture.brightness, range: -0.5...0.5, format: signed)
-                    LabeledSlider("Contrast", value: $settings.picture.contrast, range: 0.5...2, format: percent)
-                    LabeledSlider("Saturation", value: $settings.picture.saturation, range: 0...2, format: percent)
-                    LabeledSlider("Hue", value: $settings.picture.hue, range: -180...180, format: { "\(Int($0))°" })
-                    LabeledSlider("Gamma", value: $settings.picture.gamma, range: 0.5...2, format: { String(format: "%.2f", $0) })
-                    Button("Reset Picture") { settings.picture = .neutral }
-                        .disabled(settings.picture == .neutral)
-                } header: {
-                    Text("Picture")
+                Section("Picture") {
+                    LabeledSlider("Brightness", value: $settings.look.picture.brightness, range: -0.5...0.5, format: signed)
+                    LabeledSlider("Contrast", value: $settings.look.picture.contrast, range: 0.5...2, format: percent)
+                    LabeledSlider("Saturation", value: $settings.look.picture.saturation, range: 0...2, format: percent)
+                    LabeledSlider("Hue", value: $settings.look.picture.hue, range: -180...180, format: { "\(Int($0))°" })
+                    LabeledSlider("Gamma", value: $settings.look.picture.gamma, range: 0.5...2, format: { String(format: "%.2f", $0) })
+                    Button("Reset Picture") { settings.look.picture = .neutral }
+                        .disabled(settings.look.picture == .neutral)
                 }
 
-                Section("Retro CRT") {
-                    Toggle("CRT effect", isOn: $settings.retro.enabled)
-                    if settings.retro.enabled {
-                        LabeledSlider("Curvature", value: $settings.retro.curvature, range: 0...0.25, format: percentOf(0.25))
-                        LabeledSlider("Scanlines", value: $settings.retro.scanlines, range: 0...1, format: percent)
-                        LabeledSlider("Phosphor mask", value: $settings.retro.mask, range: 0...1, format: percent)
-                        LabeledSlider("Vignette", value: $settings.retro.vignette, range: 0...1, format: percent)
-                        Button("Reset CRT") { settings.retro = RetroEffect(enabled: true) }
+                Section("Effect") {
+                    Picker("Effect", selection: effect) {
+                        ForEach(Effect.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    switch effect.wrappedValue {
+                    case .crt:
+                        LabeledSlider("Curvature", value: $settings.look.retro.curvature, range: 0...0.25, format: percentOf(0.25))
+                        LabeledSlider("Scanlines", value: $settings.look.retro.scanlines, range: 0...1, format: percent)
+                        LabeledSlider("Phosphor mask", value: $settings.look.retro.mask, range: 0...1, format: percent)
+                        LabeledSlider("Vignette", value: $settings.look.retro.vignette, range: 0...1, format: percent)
+                        Button("Reset CRT") { settings.look.retro = RetroEffect(enabled: true) }
+                    case .lcd:
+                        LabeledSlider("Grid strength", value: $settings.look.lcd.grid, range: 0...1, format: percent)
+                        Text("Works best with Pixel Perfect scaling and Sharp pixels.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    case .none:
+                        EmptyView()
                     }
                 }
 
-                Section("Audio") {
+                Section {
                     Toggle("Play capture audio", isOn: $settings.audioEnabled)
                     LabeledSlider("Volume", value: $settings.volume, range: 0...1, format: percent)
                         .disabled(!settings.audioEnabled)
+                    LabeledSlider("Audio delay", value: $settings.audioDelay, range: 0...300, format: { "\(Int($0.rounded())) ms" })
+                        .disabled(!settings.audioEnabled)
+                } header: {
+                    Text("Audio")
+                } footer: {
+                    Text("If the sound runs ahead of the picture, add delay until lips and hits line up.")
                 }
 
                 Section("Source") {
@@ -75,12 +121,71 @@ struct SettingsView: View {
                     }
                     Toggle("Test pattern", isOn: Binding(get: { capture.demoEnabled }, set: { capture.demoEnabled = $0 }))
                 }
+
+                Section {
+                    shortcutRow("Screenshot", "S")
+                    shortcutRow("Record", "R")
+                    shortcutRow("Freeze frame", "Space")
+                    shortcutRow("Mute", "M")
+                    shortcutRow("Cycle scaling", "Z")
+                    shortcutRow("Show stats", "I")
+                    shortcutRow("Reset zoom", "0")
+                    shortcutRow("Brightness", "↑ ↓")
+                    shortcutRow("Settings", "⌘ ,")
+                } header: {
+                    Text("Keyboard")
+                } footer: {
+                    Text("Pinch to zoom, drag to move around, double-tap to reset.")
+                }
             }
             .navigationTitle("Lumen")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
+            .alert("Save Look", isPresented: $naming) {
+                TextField("Name", text: $newLookName)
+                Button("Save") { settings.saveLook(named: newLookName) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Saves scaling, aspect, crop, picture and effect settings.")
+            }
+        }
+    }
+
+    private var looksSection: some View {
+        Section {
+            ForEach(SavedLook.builtIn) { lookRow($0) }
+            ForEach(settings.savedLooks) { lookRow($0) }
+                .onDelete { settings.deleteLooks(at: $0) }
+            Button("Save Current Look…") {
+                newLookName = ""
+                naming = true
+            }
+        } header: {
+            Text("Looks")
+        } footer: {
+            Text("Swipe left on a look you saved to delete it.")
+        }
+    }
+
+    private func lookRow(_ saved: SavedLook) -> some View {
+        Button {
+            settings.look = saved.look
+        } label: {
+            HStack {
+                Text(saved.name).foregroundStyle(.primary)
+                Spacer()
+                if settings.look == saved.look {
+                    Image(systemName: "checkmark").foregroundStyle(.tint)
+                }
+            }
+        }
+    }
+
+    private func shortcutRow(_ title: String, _ keys: String) -> some View {
+        LabeledContent(title) {
+            Text(keys).font(.callout.monospaced()).foregroundStyle(.secondary)
         }
     }
 

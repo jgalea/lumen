@@ -4,6 +4,7 @@ import Metal
 import MetalFX
 #endif
 import MetalKit
+import QuartzCore
 import simd
 
 struct Uniforms {
@@ -21,17 +22,27 @@ struct Uniforms {
     var scanlines: Float
     var mask: Float
     var vignette: Float
+    var flipX: Float
+    var flipY: Float
+    var lcd: Float
+    var lcdGrid: Float
     var pad: Float = 0
 }
 
 /// Values the render loop reads each frame, copied from DisplaySettings on the main thread.
 struct RenderConfig: Equatable {
-    var scaleMode: ScaleMode = .fit
-    var sharpPixels = false
-    var upscale = false
+    var look = Look()
     var luminance: Float = 1
-    var picture = PictureAdjustment.neutral
-    var retro = RetroEffect.defaults
+    var flipHorizontal = false
+    var flipVertical = false
+    var zoom: CGFloat = 1
+    var pan: CGPoint = .zero
+    /// Holds the current picture on screen and ignores new frames.
+    var frozen = false
+
+    var framing: Framing {
+        Framing(aspect: look.aspect.ratio, crop: CGFloat(look.crop), zoom: zoom, pan: pan)
+    }
 }
 
 final class Renderer: NSObject, MTKViewDelegate {
@@ -53,6 +64,12 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var lastDrawableSize: CGSize = .zero
     private var lastTexture: MTLTexture?
     private var lastCVTexture: CVMetalTexture?
+
+    /// The frame currently on screen, so a screenshot of a frozen picture saves what you see.
+    private(set) var shownBuffer: CVPixelBuffer?
+    /// Frames presented since launch, and the capture-to-screen delay of the latest one in seconds.
+    private(set) var presented: UInt64 = 0
+    private(set) var latency: Double?
 
     #if canImport(MetalFX)
     private var scaler: MTLFXSpatialScaler?
@@ -114,18 +131,25 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     func draw(in view: MTKView) {
-        let (buffer, generation) = frames.latest()
+        let (buffer, generation, time) = frames.latest()
         let sizeChanged = view.drawableSize != lastDrawableSize
-        guard generation != lastGeneration || dirty || sizeChanged else { return }
-        lastGeneration = generation
+        // Freezing with nothing on screen yet would hold a black picture, so the first frame always gets through.
+        let newFrame = generation != lastGeneration && (!config.frozen || lastTexture == nil)
+        guard newFrame || dirty || sizeChanged else { return }
         lastDrawableSize = view.drawableSize
         dirty = false
 
-        if let buffer {
-            lastTexture = makeTexture(from: buffer)
-        } else {
-            lastTexture = nil
-            lastCVTexture = nil
+        if newFrame {
+            lastGeneration = generation
+            shownBuffer = buffer
+            if let buffer {
+                lastTexture = makeTexture(from: buffer)
+                latency = time.isValid ? max(0, CACurrentMediaTime() - time.seconds) : nil
+            } else {
+                lastTexture = nil
+                lastCVTexture = nil
+                latency = nil
+            }
         }
 
         guard let pass = view.currentRenderPassDescriptor,
@@ -137,8 +161,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         var placement = Placement(dest: .zero, uv: .zero)
         if let source = lastTexture {
             let srcSize = CGSize(width: source.width, height: source.height)
-            placement = Placement.compute(source: srcSize, container: view.drawableSize, mode: config.scaleMode)
-            if config.upscale, upscaleSupported, let up = upscaled(source, placement: placement, commands: commands) {
+            placement = Placement.compute(source: srcSize, container: view.drawableSize, mode: config.look.scaleMode, framing: config.framing)
+            if config.look.upscale, upscaleSupported, let up = upscaled(source, placement: placement, commands: commands) {
                 sampleSource = up
             }
         }
@@ -150,19 +174,24 @@ final class Renderer: NSObject, MTKViewDelegate {
             var u = uniforms(source: source, placement: placement)
             encoder.setRenderPipelineState(pipeline)
             encoder.setFragmentTexture(tex, index: 0)
-            let nearest = config.sharpPixels && sampleSource === lastTexture
+            let nearest = config.look.sharpPixels && sampleSource === lastTexture
             encoder.setFragmentSamplerState(nearest ? nearestSampler : linearSampler, index: 0)
             encoder.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         }
         encoder.endEncoding()
+        // The pixel buffer goes back to its pool once released; keep it until the GPU has finished reading it.
+        let inFlight = lastCVTexture
+        commands.addCompletedHandler { _ in withExtendedLifetime(inFlight) {} }
         commands.present(drawable)
         commands.commit()
+        presented &+= 1
     }
 
     private func uniforms(source: MTLTexture, placement: Placement) -> Uniforms {
-        let p = config.picture
-        let r = config.retro
+        let p = config.look.picture
+        let r = config.look.retro
+        let lcd = config.look.lcd
         let uv = placement.uv
         return Uniforms(
             uvRect: SIMD4(Float(uv.minX), Float(uv.minY), Float(uv.width), Float(uv.height)),
@@ -170,7 +199,9 @@ final class Renderer: NSObject, MTKViewDelegate {
             destSize: SIMD2(Float(placement.dest.width), Float(placement.dest.height)),
             brightness: p.brightness, contrast: p.contrast, saturation: p.saturation,
             hue: p.hue * .pi / 180, gamma: p.gamma, luminance: config.luminance,
-            crt: r.enabled ? 1 : 0, curvature: r.curvature, scanlines: r.scanlines, mask: r.mask, vignette: r.vignette)
+            crt: r.enabled ? 1 : 0, curvature: r.curvature, scanlines: r.scanlines, mask: r.mask, vignette: r.vignette,
+            flipX: config.flipHorizontal ? 1 : 0, flipY: config.flipVertical ? 1 : 0,
+            lcd: lcd.enabled && !r.enabled ? 1 : 0, lcdGrid: lcd.grid)
     }
 
     private func makeTexture(from buffer: CVPixelBuffer) -> MTLTexture? {
@@ -185,9 +216,13 @@ final class Renderer: NSObject, MTKViewDelegate {
 
     /// Spatially upscales the whole source to the size it occupies on screen, so the present pass only filters a little.
     private func upscaled(_ source: MTLTexture, placement: Placement, commands: MTLCommandBuffer) -> MTLTexture? {
-        let limit = 8192
-        let outW = min(limit, Int((placement.dest.width / placement.uv.width).rounded()))
-        let outH = min(limit, Int((placement.dest.height / placement.uv.height).rounded()))
+        // Zooming in grows the virtual output; cap it so the scaler's texture stays a sensible size.
+        let limit: CGFloat = 4096
+        let wantW = placement.dest.width / placement.uv.width
+        let wantH = placement.dest.height / placement.uv.height
+        let cap = min(1, limit / max(wantW, wantH))
+        let outW = Int((wantW * cap).rounded())
+        let outH = Int((wantH * cap).rounded())
         guard outW > source.width || outH > source.height else { return nil }
 
         #if canImport(MetalFX)

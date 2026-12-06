@@ -3,8 +3,15 @@ import SwiftUI
 struct ControlsBar: View {
     let capture: CaptureManager
     @Bindable var settings: DisplaySettings
+    let audioLevel: Float
+    let isRecording: Bool
+    let isFrozen: Bool
     let onSnapshot: () -> Void
+    let onRecord: () -> Void
+    let onFreeze: () -> Void
     let onSettings: () -> Void
+
+    private var isLive: Bool { capture.status == .running || capture.status == .demo }
 
     var body: some View {
         VStack {
@@ -19,12 +26,24 @@ struct ControlsBar: View {
                     }
                 }
                 Spacer()
-                barButton(settings.audioEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
-                          label: settings.audioEnabled ? "Mute" : "Unmute") {
-                    settings.audioEnabled.toggle()
+                HStack(spacing: 2) {
+                    barButton(settings.audioEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                              label: settings.audioEnabled ? "Mute" : "Unmute") {
+                        settings.audioEnabled.toggle()
+                    }
+                    if settings.audioEnabled && capture.status == .running {
+                        LevelMeter(level: audioLevel)
+                            .frame(width: 6, height: 26)
+                            .accessibilityHidden(true)
+                    }
                 }
+                barButton(isFrozen ? "play.fill" : "pause.fill", label: isFrozen ? "Resume" : "Freeze frame", action: onFreeze)
+                    .disabled(!isLive)
                 barButton("camera.fill", label: "Screenshot", action: onSnapshot)
-                    .disabled(capture.status != .running && capture.status != .demo)
+                    .disabled(!isLive)
+                barButton(isRecording ? "stop.circle.fill" : "record.circle", label: isRecording ? "Stop recording" : "Record",
+                          tint: isRecording ? .red : nil, action: onRecord)
+                    .disabled(!isLive && !isRecording)
                 barButton("slider.horizontal.3", label: "Settings", action: onSettings)
             }
             .padding(.horizontal, 16)
@@ -63,23 +82,41 @@ struct ControlsBar: View {
         return "Normal"
     }
 
-    private func barButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+    private func barButton(_ symbol: String, label: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.title3)
                 .frame(width: 44, height: 44)
         }
+        .tint(tint)
         .accessibilityLabel(label)
+    }
+}
+
+struct LevelMeter: View {
+    let level: Float
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                Capsule().fill(.white.opacity(0.15))
+                Capsule()
+                    .fill(level > 0.9 ? Color.orange : Color.green)
+                    .frame(height: geo.size.height * CGFloat(min(1, max(0, level))))
+            }
+        }
+        .animation(.linear(duration: 0.1), value: level)
     }
 }
 
 struct EmptyStateView: View {
     let status: CaptureManager.Status
     let startDemo: () -> Void
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: "cable.connector.horizontal")
+            Image(systemName: status == .denied ? "video.slash" : "cable.connector.horizontal")
                 .font(.system(size: 56, weight: .light))
                 .foregroundStyle(.secondary)
             Text(title)
@@ -92,6 +129,11 @@ struct EmptyStateView: View {
             if status == .waitingForDevice {
                 Button("Show Test Pattern", action: startDemo)
                     .buttonStyle(.bordered)
+                    .padding(.top, 8)
+            }
+            if status == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
+                Button("Open Settings") { openURL(url) }
+                    .buttonStyle(.borderedProminent)
                     .padding(.top, 8)
             }
         }
@@ -112,5 +154,45 @@ struct EmptyStateView: View {
         case .needsPermission, .idle: ""
         default: "Plug a USB-C HDMI capture card into the iPad, then connect your console, camera or computer to it. The picture appears here automatically."
         }
+    }
+}
+
+/// Hardware keyboard shortcuts. The buttons are invisible but stay in the hierarchy so the keys work with the controls hidden.
+struct KeyboardShortcuts: View {
+    struct Actions {
+        var snapshot: () -> Void
+        var record: () -> Void
+        var freeze: () -> Void
+        var mute: () -> Void
+        var cycleScale: () -> Void
+        var toggleStats: () -> Void
+        var resetZoom: () -> Void
+        var brighter: () -> Void
+        var dimmer: () -> Void
+        var settings: () -> Void
+    }
+
+    let actions: Actions
+
+    var body: some View {
+        ZStack {
+            shortcut("Screenshot", "s", action: actions.snapshot)
+            shortcut("Record", "r", action: actions.record)
+            shortcut("Freeze Frame", .space, action: actions.freeze)
+            shortcut("Mute", "m", action: actions.mute)
+            shortcut("Cycle Scaling", "z", action: actions.cycleScale)
+            shortcut("Show Stats", "i", action: actions.toggleStats)
+            shortcut("Reset Zoom", "0", action: actions.resetZoom)
+            shortcut("Brighter", .upArrow, action: actions.brighter)
+            shortcut("Dimmer", .downArrow, action: actions.dimmer)
+            shortcut("Settings", ",", modifiers: .command, action: actions.settings)
+        }
+        .frame(width: 0, height: 0)
+        .opacity(0)
+        .accessibilityHidden(true)
+    }
+
+    private func shortcut(_ title: String, _ key: KeyEquivalent, modifiers: EventModifiers = [], action: @escaping () -> Void) -> some View {
+        Button(title, action: action).keyboardShortcut(key, modifiers: modifiers)
     }
 }

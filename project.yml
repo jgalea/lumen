@@ -9,8 +9,8 @@ settings:
   base:
     DEVELOPMENT_TEAM: V39FW47X6K
     SWIFT_VERSION: "5.10"
-    MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "1.1.0"
+    CURRENT_PROJECT_VERSION: "2"
     TARGETED_DEVICE_FAMILY: "2"
 targets:
   Lumen:
@@ -33,11 +33,12 @@ targets:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown
         NSCameraUsageDescription: "Lumen shows the video from your USB capture card."
-        NSMicrophoneUsageDescription: "Lumen plays the audio from your USB capture card."
-        NSPhotoLibraryAddUsageDescription: "Lumen saves screenshots of the video to your photo library."
+        NSMicrophoneUsageDescription: "Lumen plays the audio from your USB capture card and includes it in recordings."
+        NSPhotoLibraryAddUsageDescription: "Lumen saves screenshots and recordings to your photo library."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jeangalea.lumen
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
   LumenTests:
     type: bundle.unit-test

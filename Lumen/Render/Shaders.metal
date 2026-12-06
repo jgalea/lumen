@@ -16,6 +16,10 @@ struct Uniforms {
     float scanlines;
     float mask;
     float vignette;
+    float flipX;
+    float flipY;
+    float lcd;
+    float lcdGrid;
     float pad;
 };
 
@@ -60,6 +64,8 @@ fragment float4 present_fragment(VOut in [[stage_in]],
     }
 
     float2 src = u.uvRect.xy + uv * u.uvRect.zw;
+    if (u.flipX > 0.5) { src.x = 1 - src.x; }
+    if (u.flipY > 0.5) { src.y = 1 - src.y; }
     float3 color = tex.sample(smp, src).rgb;
 
     color = pow(max(color, 0.0), 1.0 / max(u.gamma, 0.05));
@@ -79,6 +85,18 @@ fragment float4 present_fragment(VOut in [[stage_in]],
 
         float v = uv.x * uv.y * (1 - uv.x) * (1 - uv.y) * 16;
         color *= mix(1.0, pow(saturate(v), 0.3), u.vignette);
+    }
+
+    if (u.lcd > 0.5) {
+        // Dark gaps between source pixels, like the grid on a handheld's LCD.
+        // Measured in screen pixels, so the gap stays about one pixel wide at any scale.
+        float2 pxPerTexel = u.destSize / (u.sourceSize * u.uvRect.zw);
+        float2 cell = fract(src * u.sourceSize);
+        float2 edgePx = min(cell, 1 - cell) * pxPerTexel;
+        float g = smoothstep(0.15, 0.75, edgePx.x) * smoothstep(0.15, 0.75, edgePx.y);
+        // Below about two screen pixels per source pixel a grid only darkens the picture.
+        float strength = u.lcdGrid * saturate(min(pxPerTexel.x, pxPerTexel.y) - 1.5);
+        color *= mix(1.0, g, strength) * (1 + 0.3 * strength);
     }
 
     float3 linear = srgb_to_linear(saturate(color));

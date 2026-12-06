@@ -23,9 +23,9 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Lumen shows the video from your USB capture card.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Lumen plays the audio from your USB capture card.</string>
+	<string>Lumen plays the audio from your USB capture card and includes it in recordings.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Lumen saves screenshots of the video to your photo library.</string>
+	<string>Lumen saves screenshots and recordings to your photo library.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UIRequiresFullScreen</key>
