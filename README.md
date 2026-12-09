@@ -1,4 +1,13 @@
+<div align="center">
+
 # Lumen
+
+[![License](https://img.shields.io/badge/LICENSE-MIT-5C9E31?style=for-the-badge)](LICENSE)
+[![Built by](https://img.shields.io/badge/BUILT%20BY-JEAN%20GALEA-8A2BE2?style=for-the-badge)](https://github.com/jgalea)
+
+**Turn an iPad into a monitor for any HDMI source.**
+
+</div>
 
 An iPad monitor for USB-C HDMI capture cards. Plug in a card, connect a console, camera or computer, and the picture fills the screen with its sound on the speakers.
 
@@ -43,6 +52,6 @@ xcodegen generate
 open Lumen.xcodeproj
 ```
 
-Set your own development team in `project.yml` before building for a device.
+To build for a device, create `Config/Local.xcconfig` with your team: `DEVELOPMENT_TEAM = YOURTEAMID`.
 
 To run without a capture card, launch with `-LumenDemo YES` for the test pattern. `-LumenPreset` takes a comma-separated list (`retro`, `lcd`, `aspect43`, `crop`, `mirror`, `zoom`, `stats`, `freeze`, `dim`, `fill`, `picture`, `neutral`), and `-LumenRecordSeconds 3` records a short clip on launch.

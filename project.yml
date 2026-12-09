@@ -7,7 +7,6 @@ options:
   xcodeVersion: "16.0"
 settings:
   base:
-    DEVELOPMENT_TEAM: V39FW47X6K
     SWIFT_VERSION: "5.10"
     MARKETING_VERSION: "1.1.0"
     CURRENT_PROJECT_VERSION: "2"
@@ -35,6 +34,9 @@ targets:
         NSCameraUsageDescription: "Lumen shows the video from your USB capture card."
         NSMicrophoneUsageDescription: "Lumen plays the audio from your USB capture card and includes it in recordings."
         NSPhotoLibraryAddUsageDescription: "Lumen saves screenshots and recordings to your photo library."
+    configFiles:
+      Debug: Config/Lumen.xcconfig
+      Release: Config/Lumen.xcconfig
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jeangalea.lumen
@@ -48,6 +50,9 @@ targets:
       - path: LumenTests
     dependencies:
       - target: Lumen
+    configFiles:
+      Debug: Config/Lumen.xcconfig
+      Release: Config/Lumen.xcconfig
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
