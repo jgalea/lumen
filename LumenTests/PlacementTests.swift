@@ -15,6 +15,16 @@ final class PlacementTests: XCTestCase {
         XCTAssertEqual(p.uv, CGRect(x: 0, y: 0, width: 1, height: 1))
     }
 
+    func testContentRectDropsBlackBars() {
+        // A 4:3 picture inside a 16:9 frame fills a 4:3 screen once the bars are cut.
+        var framing = Framing()
+        framing.content = CGRect(x: 0.125, y: 0, width: 0.75, height: 1)
+        let p = Placement.compute(source: CGSize(width: 1920, height: 1080), container: CGSize(width: 1024, height: 768), mode: .fit, framing: framing)
+        XCTAssertEqual(p.dest, CGRect(x: 0, y: 0, width: 1024, height: 768))
+        XCTAssertEqual(p.uv.minX, 0.125, accuracy: 1e-6)
+        XCTAssertEqual(p.uv.width, 0.75, accuracy: 1e-6)
+    }
+
     func testFillCropsSidesAndCoversScreen() {
         let p = Placement.compute(source: hd, container: ipad, mode: .fill)
         XCTAssertEqual(p.dest, CGRect(origin: .zero, size: ipad))

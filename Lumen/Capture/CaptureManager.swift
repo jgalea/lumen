@@ -27,6 +27,10 @@ final class CaptureManager: NSObject {
     private(set) var deviceName: String?
     private(set) var modes: [VideoMode] = []
     private(set) var activeMode: VideoMode?
+    /// MetalFX needs RGB frames; otherwise the card's own YUV frames skip a conversion step.
+    var prefersRGB = false {
+        didSet { if prefersRGB != oldValue { applyPixelFormat() } }
+    }
     var demoEnabled = false {
         didSet { Task { await refresh() } }
     }
@@ -43,7 +47,7 @@ final class CaptureManager: NSObject {
     override init() {
         super.init()
         output.alwaysDiscardsLateVideoFrames = true
-        output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+        applyPixelFormat()
         output.setSampleBufferDelegate(self, queue: queue)
         session.sessionPreset = .inputPriority
         if session.canAddOutput(output) { session.addOutput(output) }
@@ -110,6 +114,8 @@ final class CaptureManager: NSObject {
             session.addInput(input)
         }
         session.commitConfiguration()
+        applyPixelFormat()
+        frames.bars.reset()
 
         device = newDevice
         deviceName = newDevice.localizedName
@@ -135,10 +141,17 @@ final class CaptureManager: NSObject {
             device.activeVideoMinFrameDuration = duration
             device.activeVideoMaxFrameDuration = duration
             device.unlockForConfiguration()
+            frames.bars.reset()
             activeMode = mode
         } catch {
             activeMode = nil
         }
+    }
+
+    private func applyPixelFormat() {
+        let yuv = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        let type = !prefersRGB && output.availableVideoPixelFormatTypes.contains(yuv) ? yuv : kCVPixelFormatType_32BGRA
+        output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: type]
     }
 
     private func stopSession() {
@@ -188,6 +201,7 @@ extension CaptureManager: AVCaptureVideoDataOutputSampleBufferDelegate {
     nonisolated func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         frames.put(buffer, time: CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
+        frames.bars.offer(buffer)
     }
 
     nonisolated func captureOutput(_ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {

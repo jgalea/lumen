@@ -7,6 +7,8 @@ import os
 final class FrameBox: @unchecked Sendable {
     typealias Sink = @Sendable (CVPixelBuffer, CMTime) -> Void
 
+    let bars = BarDetector()
+
     struct Counters: Equatable {
         var delivered: UInt64 = 0
         var dropped: UInt64 = 0
@@ -17,6 +19,7 @@ final class FrameBox: @unchecked Sendable {
         var time: CMTime = .invalid
         var generation: UInt64 = 0
         var counters = Counters()
+        var observer: (@Sendable () -> Void)?
         var sink: Sink?
     }
 
@@ -24,14 +27,20 @@ final class FrameBox: @unchecked Sendable {
 
     /// `time` is on the host clock, so it lines up with audio timestamps and CACurrentMediaTime.
     func put(_ buffer: CVPixelBuffer, time: CMTime) {
-        let sink = state.withLock {
+        let (sink, observer) = state.withLock {
             $0.buffer = buffer
             $0.time = time
             $0.generation &+= 1
             $0.counters.delivered &+= 1
-            return $0.sink
+            return ($0.sink, $0.observer)
         }
         sink?(buffer, time)
+        observer?()
+    }
+
+    /// Called after every new frame, so the renderer can draw it straight away.
+    func setObserver(_ observer: (@Sendable () -> Void)?) {
+        state.withLock { $0.observer = observer }
     }
 
     func noteDropped() {

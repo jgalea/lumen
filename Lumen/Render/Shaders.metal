@@ -20,7 +20,7 @@ struct Uniforms {
     float flipY;
     float lcd;
     float lcdGrid;
-    float pad;
+    float yuv;
 };
 
 struct VOut {
@@ -52,6 +52,7 @@ static float3 rotate_hue(float3 c, float angle) {
 
 fragment float4 present_fragment(VOut in [[stage_in]],
                                  texture2d<float> tex [[texture(0)]],
+                                 texture2d<float> chroma [[texture(1)]],
                                  sampler smp [[sampler(0)]],
                                  constant Uniforms &u [[buffer(0)]]) {
     float2 uv = in.uv;
@@ -66,7 +67,21 @@ fragment float4 present_fragment(VOut in [[stage_in]],
     float2 src = u.uvRect.xy + uv * u.uvRect.zw;
     if (u.flipX > 0.5) { src.x = 1 - src.x; }
     if (u.flipY > 0.5) { src.y = 1 - src.y; }
-    float3 color = tex.sample(smp, src).rgb;
+    float3 color;
+    if (u.yuv > 0.5) {
+        int mode = int(u.yuv + 0.5);
+        float y = tex.sample(smp, src).r;
+        float2 c = chroma.sample(smp, src).rg - 128.0 / 255.0;
+        if (mode == 2 || mode == 4) {
+            y = (y - 16.0 / 255.0) * (255.0 / 219.0);
+            c *= 255.0 / 224.0;
+        }
+        color = mode <= 2
+            ? float3(y + 1.5748 * c.y, y - 0.1873 * c.x - 0.4681 * c.y, y + 1.8556 * c.x)
+            : float3(y + 1.402 * c.y, y - 0.344136 * c.x - 0.714136 * c.y, y + 1.772 * c.x);
+    } else {
+        color = tex.sample(smp, src).rgb;
+    }
 
     color = pow(max(color, 0.0), 1.0 / max(u.gamma, 0.05));
     color = (color - 0.5) * u.contrast + 0.5 + u.brightness;

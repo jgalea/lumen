@@ -17,6 +17,8 @@ enum ScaleMode: String, CaseIterable, Codable, Identifiable {
 
 /// Crop, aspect override and the viewer's pinch-zoom, applied on top of the scale mode.
 struct Framing: Equatable {
+    /// The part of the source that holds picture (0...1), with black bars outside it.
+    var content = CGRect(x: 0, y: 0, width: 1, height: 1)
     var aspect: CGFloat?
     var crop: CGFloat = 0
     var zoom: CGFloat = 1
@@ -38,14 +40,18 @@ struct Placement: Equatable {
         guard source.width > 0, source.height > 0, container.width > 0, container.height > 0 else {
             return Placement(dest: bounds, uv: full)
         }
+        var area = framing.content.standardized.intersection(full)
+        if area.isNull || area.width <= 0 || area.height <= 0 { area = full }
         let crop = min(max(framing.crop, 0), Framing.maxCrop)
         let keep = 1 - 2 * crop
-        var shown = CGSize(width: source.width * keep, height: source.height * keep)
+        var shown = CGSize(width: source.width * area.width * keep, height: source.height * area.height * keep)
         if let ratio = framing.aspect, ratio > 0 { shown.width = shown.height * ratio }
 
         var base = scaled(source: shown, container: container, mode: mode)
-        base.uv = CGRect(x: crop + base.uv.minX * keep, y: crop + base.uv.minY * keep,
-                         width: base.uv.width * keep, height: base.uv.height * keep)
+        base.uv = CGRect(x: area.minX + (crop + base.uv.minX * keep) * area.width,
+                         y: area.minY + (crop + base.uv.minY * keep) * area.height,
+                         width: base.uv.width * keep * area.width,
+                         height: base.uv.height * keep * area.height)
 
         let zoom = min(max(framing.zoom, 1), Framing.maxZoom)
         guard zoom > 1.001 else { return base }

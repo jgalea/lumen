@@ -8,6 +8,7 @@ struct VideoView: UIViewRepresentable {
     func makeUIView(context: Context) -> MTKView {
         let view = MTKView()
         renderer.configure(view)
+        renderer.drive(view)
         view.isUserInteractionEnabled = false
         return view
     }

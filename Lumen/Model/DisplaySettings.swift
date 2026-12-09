@@ -62,6 +62,8 @@ struct Look: Codable, Equatable {
     var aspect: AspectMode = .source
     /// Fraction trimmed from each edge to hide overscan junk.
     var crop: Float = 0
+    /// Crops black bars the source sends around a smaller picture.
+    var autoCrop = true
     var sharpPixels = false
     var upscale = false
     var picture = PictureAdjustment.neutral
@@ -76,6 +78,7 @@ struct Look: Codable, Equatable {
         scaleMode = (try? c.decodeIfPresent(ScaleMode.self, forKey: .scaleMode)) ?? d.scaleMode
         aspect = (try? c.decodeIfPresent(AspectMode.self, forKey: .aspect)) ?? d.aspect
         crop = (try? c.decodeIfPresent(Float.self, forKey: .crop)) ?? d.crop
+        autoCrop = (try? c.decodeIfPresent(Bool.self, forKey: .autoCrop)) ?? d.autoCrop
         sharpPixels = (try? c.decodeIfPresent(Bool.self, forKey: .sharpPixels)) ?? d.sharpPixels
         upscale = (try? c.decodeIfPresent(Bool.self, forKey: .upscale)) ?? d.upscale
         picture = (try? c.decodeIfPresent(PictureAdjustment.self, forKey: .picture)) ?? d.picture

@@ -102,6 +102,7 @@ struct ContentView: View {
         .task(id: settings.showStats) { await pollStats() }
         .onChange(of: settings.audioEnabled) { Task { await syncAudio() } }
         .onChange(of: settings.volume) { audio.volume = settings.volume }
+        .onChange(of: settings.look.upscale, initial: true) { capture.prefersRGB = settings.look.upscale }
         .onChange(of: settings.audioDelay) { audio.delay = settings.audioDelay }
         .onChange(of: capture.status) {
             if !isLive {
@@ -177,6 +178,7 @@ struct ContentView: View {
     private func clamp(_ p: CGPoint) -> CGPoint {
         let size = screenSize
         var framing = renderConfig.framing
+        framing.content = capture.frames.bars.content
         framing.zoom = 1
         framing.pan = .zero
         let base = Placement.compute(source: sourceSize, container: size, mode: settings.look.scaleMode, framing: framing)

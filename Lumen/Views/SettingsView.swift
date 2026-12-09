@@ -42,6 +42,7 @@ struct SettingsView: View {
                     Picker("Aspect ratio", selection: $settings.look.aspect) {
                         ForEach(AspectMode.allCases) { Text($0.label).tag($0) }
                     }
+                    Toggle("Remove black bars", isOn: $settings.look.autoCrop)
                     LabeledSlider("Overscan crop", value: $settings.look.crop, range: 0...Float(Framing.maxCrop), format: percent)
                     Toggle("Sharp pixels", isOn: $settings.look.sharpPixels)
                     Toggle("Upscale to screen resolution", isOn: $settings.look.upscale)

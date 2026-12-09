@@ -27,7 +27,8 @@ struct Uniforms {
     var flipY: Float
     var lcd: Float
     var lcdGrid: Float
-    var pad: Float = 0
+    /// 0 for RGB; 1 and 2 for Rec. 709 full and video range; 3 and 4 for Rec. 601.
+    var yuv: Float = 0
 }
 
 /// Values the render loop reads each frame, copied from DisplaySettings on the main thread.
@@ -53,7 +54,11 @@ final class Renderer: NSObject, MTKViewDelegate {
     let upscaleSupported: Bool
 
     var config = RenderConfig() {
-        didSet { if config != oldValue { dirty = true } }
+        didSet {
+            guard config != oldValue else { return }
+            dirty = true
+            frames.bars.setEnabled(config.look.autoCrop)
+        }
     }
 
     private let frames: FrameBox
@@ -66,7 +71,10 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var dirty = true
     private var lastDrawableSize: CGSize = .zero
     private var lastTexture: MTLTexture?
-    private var lastCVTexture: CVMetalTexture?
+    private var lastChroma: MTLTexture?
+    private var lastYUV: Float = 0
+    private var lastCVTextures: [CVMetalTexture] = []
+    private var lastContent = BarDetector.full
 
     /// The frame currently on screen, so a screenshot of a frozen picture saves what you see.
     private(set) var shownBuffer: CVPixelBuffer?
@@ -129,6 +137,24 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
     }
 
+    /// Draws each frame as soon as it arrives instead of waiting for the next display tick.
+    func drive(_ view: MTKView) {
+        let pending = OSAllocatedUnfairLock(initialState: false)
+        nonisolated(unsafe) weak var target = view
+        frames.setObserver {
+            let schedule = pending.withLock { waiting -> Bool in
+                guard !waiting else { return false }
+                waiting = true
+                return true
+            }
+            guard schedule else { return }
+            DispatchQueue.main.async {
+                pending.withLock { $0 = false }
+                target?.draw()
+            }
+        }
+    }
+
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
         dirty = true
     }
@@ -136,6 +162,11 @@ final class Renderer: NSObject, MTKViewDelegate {
     func draw(in view: MTKView) {
         let (buffer, generation, time) = frames.latest()
         let sizeChanged = view.drawableSize != lastDrawableSize
+        let content = frames.bars.content
+        if content != lastContent {
+            lastContent = content
+            dirty = true
+        }
         // Freezing with nothing on screen yet would hold a black picture, so the first frame always gets through.
         let newFrame = generation != lastGeneration && (!config.frozen || lastTexture == nil)
         guard newFrame || dirty || sizeChanged else { return }
@@ -147,8 +178,10 @@ final class Renderer: NSObject, MTKViewDelegate {
             shownBuffer = buffer
             if let buffer {
                 // A failed conversion keeps the last good picture on screen rather than flashing black.
-                if let texture = makeTexture(from: buffer) {
-                    lastTexture = texture
+                if let made = makeTextures(from: buffer) {
+                    lastTexture = made.luma
+                    lastChroma = made.chroma
+                    lastYUV = made.yuv
                 } else {
                     textureFailures &+= 1
                     log.error("Texture conversion failed (\(self.textureFailures)) for \(CVPixelBufferGetWidth(buffer))x\(CVPixelBufferGetHeight(buffer)) format \(CVPixelBufferGetPixelFormatType(buffer))")
@@ -156,7 +189,8 @@ final class Renderer: NSObject, MTKViewDelegate {
                 latency = time.isValid ? max(0, CACurrentMediaTime() - time.seconds) : nil
             } else {
                 lastTexture = nil
-                lastCVTexture = nil
+                lastChroma = nil
+                lastCVTextures = []
                 latency = nil
             }
         }
@@ -170,8 +204,10 @@ final class Renderer: NSObject, MTKViewDelegate {
         var placement = Placement(dest: .zero, uv: .zero)
         if let source = lastTexture {
             let srcSize = CGSize(width: source.width, height: source.height)
-            placement = Placement.compute(source: srcSize, container: view.drawableSize, mode: config.look.scaleMode, framing: config.framing)
-            if config.look.upscale, upscaleSupported, let up = upscaled(source, placement: placement, commands: commands) {
+            var framing = config.framing
+            framing.content = content
+            placement = Placement.compute(source: srcSize, container: view.drawableSize, mode: config.look.scaleMode, framing: framing)
+            if config.look.upscale, upscaleSupported, lastYUV == 0, let up = upscaled(source, placement: placement, commands: commands) {
                 sampleSource = up
             }
         }
@@ -181,8 +217,10 @@ final class Renderer: NSObject, MTKViewDelegate {
             let d = placement.dest
             encoder.setViewport(MTLViewport(originX: d.minX, originY: d.minY, width: d.width, height: d.height, znear: 0, zfar: 1))
             var u = uniforms(source: source, placement: placement)
+            u.yuv = sampleSource === lastTexture ? lastYUV : 0
             encoder.setRenderPipelineState(pipeline)
             encoder.setFragmentTexture(tex, index: 0)
+            encoder.setFragmentTexture(lastChroma ?? tex, index: 1)
             let nearest = config.look.sharpPixels && sampleSource === lastTexture
             encoder.setFragmentSamplerState(nearest ? nearestSampler : linearSampler, index: 0)
             encoder.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
@@ -190,7 +228,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
         encoder.endEncoding()
         // The pixel buffer goes back to its pool once released; keep it until the GPU has finished reading it.
-        let inFlight = lastCVTexture
+        let inFlight = lastCVTextures
         commands.addCompletedHandler { _ in withExtendedLifetime(inFlight) {} }
         commands.present(drawable)
         commands.commit()
@@ -213,15 +251,35 @@ final class Renderer: NSObject, MTKViewDelegate {
             lcd: lcd.enabled && !r.enabled ? 1 : 0, lcdGrid: lcd.grid)
     }
 
-    private func makeTexture(from buffer: CVPixelBuffer) -> MTLTexture? {
+    /// Wraps the frame's memory as Metal textures without copying: one BGRA texture, or luma and chroma planes for YUV.
+    private func makeTextures(from buffer: CVPixelBuffer) -> (luma: MTLTexture, chroma: MTLTexture?, yuv: Float)? {
         guard let cache = textureCache else { return nil }
         CVMetalTextureCacheFlush(cache, 0)
-        var cvTexture: CVMetalTexture?
-        CVMetalTextureCacheCreateTextureFromImage(nil, cache, buffer, nil, .bgra8Unorm,
-                                                  CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer), 0, &cvTexture)
-        guard let cvTexture else { return nil }
-        lastCVTexture = cvTexture
-        return CVMetalTextureGetTexture(cvTexture)
+        func plane(_ index: Int, _ format: MTLPixelFormat, _ width: Int, _ height: Int) -> CVMetalTexture? {
+            var texture: CVMetalTexture?
+            CVMetalTextureCacheCreateTextureFromImage(nil, cache, buffer, nil, format, width, height, index, &texture)
+            return texture
+        }
+        let type = CVPixelBufferGetPixelFormatType(buffer)
+        let video = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        let full = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+        if type == video || type == full {
+            guard let y = plane(0, .r8Unorm, CVPixelBufferGetWidthOfPlane(buffer, 0), CVPixelBufferGetHeightOfPlane(buffer, 0)),
+                  let c = plane(1, .rg8Unorm, CVPixelBufferGetWidthOfPlane(buffer, 1), CVPixelBufferGetHeightOfPlane(buffer, 1)),
+                  let luma = CVMetalTextureGetTexture(y),
+                  let chroma = CVMetalTextureGetTexture(c)
+            else { return nil }
+            lastCVTextures = [y, c]
+            let matrix = CVBufferCopyAttachment(buffer, kCVImageBufferYCbCrMatrixKey, nil) as? String
+            let is601 = matrix.map { $0 == (kCVImageBufferYCbCrMatrix_ITU_R_601_4 as String) }
+                ?? (CVPixelBufferGetHeight(buffer) <= 576)
+            return (luma, chroma, (is601 ? 3 : 1) + (type == full ? 0 : 1))
+        }
+        guard let t = plane(0, .bgra8Unorm, CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer)),
+              let texture = CVMetalTextureGetTexture(t)
+        else { return nil }
+        lastCVTextures = [t]
+        return (texture, nil, 0)
     }
 
     /// Spatially upscales the whole source to the size it occupies on screen, so the present pass only filters a little.
