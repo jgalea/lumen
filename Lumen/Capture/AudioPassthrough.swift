@@ -27,18 +27,33 @@ final class AudioPassthrough {
     @ObservationIgnored private let engine = AVAudioEngine()
     @ObservationIgnored private let delayNode = AVAudioUnitDelay()
     @ObservationIgnored private var routeObserver: NSObjectProtocol?
+    @ObservationIgnored private var restarting = false
     @ObservationIgnored private let sink = OSAllocatedUnfairLock<Sink?>(initialState: nil)
 
     init() {
         engine.attach(delayNode)
         delayNode.feedback = 0
         delayNode.wetDryMix = 100
-        routeObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                guard let self, self.isRunning else { return }
-                self.stop()
-                await self.start()
-            }
+        routeObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+            let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+            Task { @MainActor in self?.routeChanged(reason) }
+        }
+    }
+
+    /// Starting the engine changes the route itself, so only a new or removed device, or a new input format, restarts it.
+    private func routeChanged(_ reason: AVAudioSession.RouteChangeReason?) {
+        guard isRunning, !restarting else { return }
+        if reason != .newDeviceAvailable && reason != .oldDeviceUnavailable {
+            let format = engine.inputNode.outputFormat(forBus: 0)
+            guard let current = inputFormat,
+                  format.sampleRate != current.sampleRate || format.channelCount != current.channelCount
+            else { return }
+        }
+        restarting = true
+        Task {
+            stop(deactivating: false)
+            await start()
+            restarting = false
         }
     }
 
@@ -82,6 +97,10 @@ final class AudioPassthrough {
     }
 
     func stop() {
+        stop(deactivating: true)
+    }
+
+    private func stop(deactivating: Bool) {
         guard isRunning else { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
@@ -90,7 +109,9 @@ final class AudioPassthrough {
         isRunning = false
         inputFormat = nil
         level = 0
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if deactivating {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 
     private func applyDelay() {
