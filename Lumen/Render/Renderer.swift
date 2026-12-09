@@ -1,3 +1,4 @@
+import os
 import CoreVideo
 import Metal
 #if canImport(MetalFX)
@@ -46,6 +47,8 @@ struct RenderConfig: Equatable {
 }
 
 final class Renderer: NSObject, MTKViewDelegate {
+    private let log = Logger(subsystem: "com.jeangalea.lumen", category: "render")
+    private(set) var textureFailures = 0
     let device: MTLDevice
     let upscaleSupported: Bool
 
@@ -143,7 +146,13 @@ final class Renderer: NSObject, MTKViewDelegate {
             lastGeneration = generation
             shownBuffer = buffer
             if let buffer {
-                lastTexture = makeTexture(from: buffer)
+                // A failed conversion keeps the last good picture on screen rather than flashing black.
+                if let texture = makeTexture(from: buffer) {
+                    lastTexture = texture
+                } else {
+                    textureFailures &+= 1
+                    log.error("Texture conversion failed (\(self.textureFailures)) for \(CVPixelBufferGetWidth(buffer))x\(CVPixelBufferGetHeight(buffer)) format \(CVPixelBufferGetPixelFormatType(buffer))")
+                }
                 latency = time.isValid ? max(0, CACurrentMediaTime() - time.seconds) : nil
             } else {
                 lastTexture = nil
@@ -206,6 +215,7 @@ final class Renderer: NSObject, MTKViewDelegate {
 
     private func makeTexture(from buffer: CVPixelBuffer) -> MTLTexture? {
         guard let cache = textureCache else { return nil }
+        CVMetalTextureCacheFlush(cache, 0)
         var cvTexture: CVMetalTexture?
         CVMetalTextureCacheCreateTextureFromImage(nil, cache, buffer, nil, .bgra8Unorm,
                                                   CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer), 0, &cvTexture)
