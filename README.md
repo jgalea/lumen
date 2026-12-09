@@ -18,6 +18,7 @@ An iPad monitor for USB-C HDMI capture cards. Plug in a card, connect a console,
 - Audio passthrough with volume, a level meter and an A/V sync delay
 - Screenshots and video recording (HEVC, with the card's audio) saved to Photos
 - Fit, Fill, Stretch and Pixel Perfect scaling, aspect-ratio override and overscan crop
+- Removes black bars automatically, so a 4:3 game sent in a 16:9 signal fills the screen
 - Pinch to zoom, drag to pan, double-tap to reset
 - Freeze frame, mirror and upside-down
 - MetalFX upscaling to the screen's resolution
