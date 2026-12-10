@@ -45,6 +45,7 @@ struct ContentView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
+            // While the picture floats, the system draws its own "playing in Picture in Picture" placeholder in this layer.
             if PictureInPicture.isSupported {
                 PictureInPictureLayerView(pip: pip)
                     .ignoresSafeArea()
@@ -59,17 +60,6 @@ struct ContentView: View {
             if isLive, !pip.isActive, camera.guides || camera.waveform {
                 CameraOverlay(tools: camera, picture: pictureRect)
                     .ignoresSafeArea()
-            }
-
-            if pip.isActive {
-                VStack(spacing: 12) {
-                    Image(systemName: "pip")
-                        .font(.system(size: 56, weight: .light))
-                    Text("Playing in Picture in Picture")
-                        .font(.title3.weight(.semibold))
-                }
-                .foregroundStyle(.secondary)
-                .padding(32)
             }
 
             if !isLive {
