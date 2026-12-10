@@ -24,6 +24,32 @@ struct Uniforms {
     float maskStyle;
     float composite;
     float lcdColor;
+    float peaking;
+    float peakR;
+    float peakG;
+    float peakB;
+    float zebra;
+    float falseColor;
+    float falseColorCount;
+    float lut;
+    float lutMinR;
+    float lutMinG;
+    float lutMinB;
+    float lutMaxR;
+    float lutMaxG;
+    float lutMaxB;
+};
+
+struct WaveformParams {
+    uint columns;
+    uint levels;
+    uint samplesX;
+    uint samplesY;
+    float yuv;
+    float flipX;
+    float flipY;
+    float rangeLow;
+    float rangeHigh;
 };
 
 struct VOut {
@@ -69,6 +95,35 @@ static float3 fetch(texture2d<float> tex, texture2d<float> chroma, sampler smp, 
     return tex.sample(smp, src).rgb;
 }
 
+// Luma of the camera's signal as a fraction of 100 IRE, before any adjustment. Video-range Y runs from 16 (0 IRE) to 235 (100 IRE).
+static float signal_luma(texture2d<float> tex, sampler smp, float2 src, float yuv) {
+    if (yuv > 0.5) {
+        int mode = int(yuv + 0.5);
+        float y = tex.sample(smp, src).r;
+        return (mode == 2 || mode == 4) ? (y - 16.0 / 255.0) * (255.0 / 219.0) : y;
+    }
+    return dot(tex.sample(smp, src).rgb, float3(0.2126, 0.7152, 0.0722));
+}
+
+static float3 apply_lut(texture3d<float> lut, float3 c, constant Uniforms &u) {
+    constexpr sampler lutSampler(filter::linear, address::clamp_to_edge);
+    float3 lo = float3(u.lutMinR, u.lutMinG, u.lutMinB);
+    float3 hi = float3(u.lutMaxR, u.lutMaxG, u.lutMaxB);
+    float3 t = saturate((c - lo) / (hi - lo));
+    float n = u.lut;
+    return lut.sample(lutSampler, t * ((n - 1) / n) + 0.5 / n).rgb;
+}
+
+static float3 false_colour(float y, constant float4 *bands, int count) {
+    for (int i = 0; i < count; i++) {
+        float4 b = bands[i];
+        if (y < b.x || i == count - 1) {
+            return b.y < 0 ? float3(saturate(y)) : b.yzw;
+        }
+    }
+    return float3(saturate(y));
+}
+
 // Per-channel transmission of one screen pixel, for the three CRT mask styles.
 static float3 crt_mask(uint2 p, float style) {
     const float lo = 0.3;
@@ -91,8 +146,10 @@ static float3 crt_mask(uint2 p, float style) {
 fragment float4 present_fragment(VOut in [[stage_in]],
                                  texture2d<float> tex [[texture(0)]],
                                  texture2d<float> chroma [[texture(1)]],
+                                 texture3d<float> lut [[texture(2)]],
                                  sampler smp [[sampler(0)]],
-                                 constant Uniforms &u [[buffer(0)]]) {
+                                 constant Uniforms &u [[buffer(0)]],
+                                 constant float4 *bands [[buffer(1)]]) {
     float2 uv = in.uv;
 
     if (u.crt > 0.5 && u.curvature > 0) {
@@ -126,6 +183,7 @@ fragment float4 present_fragment(VOut in [[stage_in]],
     } else {
         color = fetch(tex, chroma, smp, src, u.yuv);
     }
+    if (u.lut > 0.5) { color = apply_lut(lut, color, u); }
 
     color = pow(max(color, 0.0), 1.0 / max(u.gamma, 0.05));
     color = (color - 0.5) * u.contrast + 0.5 + u.brightness;
@@ -165,6 +223,73 @@ fragment float4 present_fragment(VOut in [[stage_in]],
         color *= mix(1.0, g, strength) * (1 + 0.3 * strength);
     }
 
+    if (u.falseColor > 0.5 || u.zebra > 0 || u.peaking > 0) {
+        float y = signal_luma(tex, smp, src, u.yuv);
+        if (u.falseColor > 0.5) { color = false_colour(y, bands, int(u.falseColorCount)); }
+        if (u.zebra > 0 && y >= u.zebra) {
+            float stripe = fract((in.position.x + in.position.y) / 16.0);
+            if (stripe < 0.5) { color = float3(0.05); }
+        }
+        if (u.peaking > 0) {
+            // Laplacian of luma over the neighbouring source pixels: large where detail is sharp.
+            float2 d = 1.0 / u.sourceSize;
+            float l = signal_luma(tex, smp, src - float2(d.x, 0), u.yuv);
+            float r = signal_luma(tex, smp, src + float2(d.x, 0), u.yuv);
+            float t = signal_luma(tex, smp, src - float2(0, d.y), u.yuv);
+            float b = signal_luma(tex, smp, src + float2(0, d.y), u.yuv);
+            float edge = abs(4 * y - l - r - t - b);
+            float k = smoothstep(u.peaking, u.peaking * 1.6, edge);
+            color = mix(color, float3(u.peakR, u.peakG, u.peakB), k);
+        }
+    }
+
     float3 linear = srgb_to_linear(saturate(color));
     return float4(linear * u.luminance, 1);
+}
+
+
+// Counts each sampled pixel into its column and luma level, for the waveform.
+kernel void waveform_accumulate(texture2d<float> tex [[texture(0)]],
+                                device atomic_uint *bins [[buffer(0)]],
+                                constant WaveformParams &p [[buffer(1)]],
+                                uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= p.samplesX || gid.y >= p.samplesY) { return; }
+    constexpr sampler smp(filter::linear, address::clamp_to_edge);
+    float2 uv = (float2(gid) + 0.5) / float2(p.samplesX, p.samplesY);
+    float y = signal_luma(tex, smp, uv, p.yuv);
+    float x = p.flipX > 0.5 ? 1 - uv.x : uv.x;
+    uint column = min(uint(x * p.columns), p.columns - 1);
+    float t = (y - p.rangeLow) / (p.rangeHigh - p.rangeLow);
+    uint level = uint(clamp(t * float(p.levels - 1) + 0.5, 0.0, float(p.levels - 1)));
+    atomic_fetch_add_explicit(&bins[level * p.columns + column], 1, memory_order_relaxed);
+}
+
+fragment float4 waveform_fragment(VOut in [[stage_in]],
+                                  const device uint *bins [[buffer(0)]],
+                                  constant WaveformParams &p [[buffer(1)]]) {
+    float2 uv = in.uv;
+    float value = mix(p.rangeHigh, p.rangeLow, uv.y);
+    uint column = min(uint(uv.x * p.columns), p.columns - 1);
+    uint level = uint(clamp(((value - p.rangeLow) / (p.rangeHigh - p.rangeLow)) * float(p.levels - 1) + 0.5, 0.0, float(p.levels - 1)));
+    float perColumn = float(p.samplesX * p.samplesY) / float(p.columns);
+    float count = float(bins[level * p.columns + column]);
+    float trace = saturate(sqrt(count / (perColumn * 0.015)));
+
+    // Graticule every 10 IRE, brighter at 0, 50 and 100.
+    float pxPerUnit = 1.0 / max(fwidth(value), 1e-5);
+    float ire = value * 10;
+    float nearest = round(ire);
+    float distPx = abs(ire - nearest) / 10 * pxPerUnit;
+    float line = (nearest >= 0 && nearest <= 10) ? 1 - smoothstep(0.5, 1.5, distPx) : 0;
+    float major = (nearest == 0 || nearest == 5 || nearest == 10) ? 0.45 : 0.18;
+    float over = value > 1.0 ? 0.08 : 0;
+
+    float2 edgePx = min(uv, 1 - uv) / max(fwidth(uv), 1e-5);
+    float border = min(edgePx.x, edgePx.y) < 1.5 ? 0.35 : 0;
+
+    float3 traceColor = float3(0.75, 1.0, 0.8);
+    float3 rgb = float3(max(line * major, border)) + float3(over, 0, 0) + traceColor * trace;
+    float alpha = saturate(0.6 + max(line * major, border) + trace);
+    // The target is linear extended sRGB; the graticule and trace are authored in display terms.
+    return float4(srgb_to_linear(saturate(rgb)), alpha);
 }

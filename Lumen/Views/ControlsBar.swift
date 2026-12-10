@@ -101,6 +101,7 @@ struct ControlsBar: View {
                         .disabled(!canUsePictureInPicture)
                 }
             }
+            toolsMenu
             barButton("slider.horizontal.3", label: "Settings", action: onSettings)
         }
         .padding(.horizontal, folded ? 8 : 16)
@@ -112,6 +113,29 @@ struct ControlsBar: View {
         barButton(isRecording ? "stop.circle.fill" : "record.circle", label: isRecording ? "Stop recording" : "Record",
                   tint: isRecording ? .red : nil, action: onRecord)
             .disabled(!isLive && !isRecording)
+    }
+
+    private var toolsMenu: some View {
+        Menu {
+            Toggle(isOn: $settings.look.camera.peaking) { Label("Focus Peaking", systemImage: "scope") }
+            Toggle(isOn: $settings.look.camera.zebras) { Label("Zebras", systemImage: "line.diagonal") }
+            Toggle(isOn: $settings.look.camera.falseColor) { Label("False Colour", systemImage: "paintpalette") }
+            Toggle(isOn: $settings.look.camera.waveform) { Label("Waveform", systemImage: "waveform.path.ecg") }
+            Toggle(isOn: $settings.look.camera.guides) { Label("Frame Guides", systemImage: "rectangle.dashed") }
+            Picker(selection: $settings.look.camera.desqueeze) {
+                ForEach(Desqueeze.allCases) { Text($0.label).tag($0) }
+            } label: {
+                Label("De-squeeze", systemImage: "arrow.left.and.right")
+            }
+            .pickerStyle(.menu)
+            Toggle(isOn: $settings.look.camera.lut) { Label("LUT", systemImage: "camera.filters") }
+                .disabled(settings.look.camera.lutName == nil)
+        } label: {
+            Image(systemName: "camera.aperture")
+                .font(.title3)
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("Camera tools")
     }
 
     private var pipLabel: String { pip.isActive ? "Exit Picture in Picture" : "Picture in Picture" }

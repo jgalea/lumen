@@ -74,9 +74,11 @@ struct ExternalDisplayView: View {
     }
 
     /// Dimming and HDR boost are relative to each screen, so the boost is capped at this display's own headroom.
+    /// The second screen gets the LUT and de-squeeze but none of the overlays, like a monitor's clean output.
     private var config: RenderConfig {
         var config = display.config
         config.luminance = min(config.luminance, maxLuminance)
+        config.look.camera = config.look.camera.cleanFeed
         return config
     }
 }

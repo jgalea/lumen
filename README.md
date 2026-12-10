@@ -26,6 +26,7 @@ An iPad monitor for USB-C HDMI capture cards. Plug in a card, connect a console,
 - CRT effect (curvature, scanlines, vignette, and aperture grille, slot or shadow mask), composite video softness, and an LCD grid effect with handheld colours
 - Dimming below the iPad's minimum brightness, and boosting into the screen's HDR headroom
 - Saved looks, plus built-in Clean, Retro TV, Handheld LCD, Vivid, Arcade CRT, Living Room TV and Colour Handheld
+- Camera tools: focus peaking, zebras, false colour, a luma waveform, frame guides (2.39:1, 1.85:1, 4:3, 1:1, 9:16, centre cross, thirds, safe areas), anamorphic de-squeeze and 3D LUTs (.cube) for monitoring
 - Stats overlay: input and display frame rate, dropped frames, capture-to-screen delay
 - Picture in Picture, to keep the picture floating over other apps
 - Full-screen picture on an external display or AirPlay screen, with the controls on the iPad
@@ -62,4 +63,4 @@ open Lumen.xcodeproj
 
 To build for a device, create `Config/Local.xcconfig` with your team: `DEVELOPMENT_TEAM = YOURTEAMID`.
 
-To run without a capture card, launch with `-LumenDemo YES` for the test pattern. `-LumenPreset` takes a comma-separated list (`retro`, `lcd`, `aspect43`, `crop`, `mirror`, `zoom`, `stats`, `game`, `freeze`, `dim`, `fill`, `picture`, `neutral`, `aperture`, `slot`, `shadow`, `composite`, `handheldcolors`, `arcade`, `livingroom`, `colourhandheld`, `pip`), and `-LumenRecordSeconds 3` records a short clip on launch.
+To run without a capture card, launch with `-LumenDemo YES` for the test pattern. `-LumenPreset` takes a comma-separated list (`retro`, `lcd`, `aspect43`, `crop`, `mirror`, `zoom`, `stats`, `game`, `freeze`, `dim`, `fill`, `picture`, `neutral`, `aperture`, `slot`, `shadow`, `composite`, `handheldcolors`, `arcade`, `livingroom`, `colourhandheld`, `pip`, `peaking`, `zebras`, `falsecolor`, `waveform`, `guides`, `desqueeze`, `lut`), `-LumenLUTFile /path/to/file.cube` imports a LUT for the `lut` preset, and `-LumenRecordSeconds 3` records a short clip on launch.
