@@ -21,6 +21,9 @@ struct Uniforms {
     float lcd;
     float lcdGrid;
     float yuv;
+    float maskStyle;
+    float composite;
+    float lcdColor;
 };
 
 struct VOut {
@@ -50,6 +53,41 @@ static float3 rotate_hue(float3 c, float angle) {
     return toRGB * yiq;
 }
 
+static float3 fetch(texture2d<float> tex, texture2d<float> chroma, sampler smp, float2 src, float yuv) {
+    if (yuv > 0.5) {
+        int mode = int(yuv + 0.5);
+        float y = tex.sample(smp, src).r;
+        float2 c = chroma.sample(smp, src).rg - 128.0 / 255.0;
+        if (mode == 2 || mode == 4) {
+            y = (y - 16.0 / 255.0) * (255.0 / 219.0);
+            c *= 255.0 / 224.0;
+        }
+        return mode <= 2
+            ? float3(y + 1.5748 * c.y, y - 0.1873 * c.x - 0.4681 * c.y, y + 1.8556 * c.x)
+            : float3(y + 1.402 * c.y, y - 0.344136 * c.x - 0.714136 * c.y, y + 1.772 * c.x);
+    }
+    return tex.sample(smp, src).rgb;
+}
+
+// Per-channel transmission of one screen pixel, for the three CRT mask styles.
+static float3 crt_mask(uint2 p, float style) {
+    const float lo = 0.3;
+    uint col = p.x % 3;
+    if (style < 0.5) {
+        return float3(col == 0 ? 1 : lo, col == 1 ? 1 : lo, col == 2 ? 1 : lo);
+    }
+    if (style < 1.5) {
+        uint tri = p.x / 3;
+        uint row = (p.y + (tri & 1) * 2) % 4;
+        float gap = row == 3 ? 0.25 : 1.0;
+        return float3(col == 0 ? 1 : lo, col == 1 ? 1 : lo, col == 2 ? 1 : lo) * gap;
+    }
+    uint rowIn = p.y % 4;
+    uint c = (p.x + (p.y & 1)) % 3;
+    float gap = rowIn == 3 ? 0.25 : 1.0;
+    return float3(c == 0 ? 1 : lo, c == 1 ? 1 : lo, c == 2 ? 1 : lo) * gap;
+}
+
 fragment float4 present_fragment(VOut in [[stage_in]],
                                  texture2d<float> tex [[texture(0)]],
                                  texture2d<float> chroma [[texture(1)]],
@@ -68,19 +106,25 @@ fragment float4 present_fragment(VOut in [[stage_in]],
     if (u.flipX > 0.5) { src.x = 1 - src.x; }
     if (u.flipY > 0.5) { src.y = 1 - src.y; }
     float3 color;
-    if (u.yuv > 0.5) {
-        int mode = int(u.yuv + 0.5);
-        float y = tex.sample(smp, src).r;
-        float2 c = chroma.sample(smp, src).rg - 128.0 / 255.0;
-        if (mode == 2 || mode == 4) {
-            y = (y - 16.0 / 255.0) * (255.0 / 219.0);
-            c *= 255.0 / 224.0;
+    if (u.composite > 0) {
+        float d = u.uvRect.z * 0.003 * (0.5 + u.composite);
+        const float3x3 toYIQ = float3x3(float3(0.299, 0.596, 0.211), float3(0.587, -0.274, -0.523), float3(0.114, -0.322, 0.312));
+        const float3x3 toRGB = float3x3(float3(1.0, 1.0, 1.0), float3(0.956, -0.272, -1.106), float3(0.621, -0.647, 1.703));
+        float3 centre = toYIQ * fetch(tex, chroma, smp, src, u.yuv);
+        float2 iq = centre.yz * 0.3;
+        float yNear = 0;
+        for (int k = 1; k <= 2; k++) {
+            float2 offset = float2(d * k, 0);
+            float3 a = toYIQ * fetch(tex, chroma, smp, src + offset, u.yuv);
+            float3 b = toYIQ * fetch(tex, chroma, smp, src - offset, u.yuv);
+            float w = k == 1 ? 0.25 : 0.1;
+            iq += (a.yz + b.yz) * w;
+            if (k == 1) { yNear = a.x + b.x; }
         }
-        color = mode <= 2
-            ? float3(y + 1.5748 * c.y, y - 0.1873 * c.x - 0.4681 * c.y, y + 1.8556 * c.x)
-            : float3(y + 1.402 * c.y, y - 0.344136 * c.x - 0.714136 * c.y, y + 1.772 * c.x);
+        float ySoft = mix(centre.x, 0.5 * centre.x + 0.25 * yNear, 0.8 * u.composite);
+        color = toRGB * float3(ySoft, mix(centre.yz, iq, u.composite));
     } else {
-        color = tex.sample(smp, src).rgb;
+        color = fetch(tex, chroma, smp, src, u.yuv);
     }
 
     color = pow(max(color, 0.0), 1.0 / max(u.gamma, 0.05));
@@ -94,12 +138,19 @@ fragment float4 present_fragment(VOut in [[stage_in]],
         float beam = 0.5 + 0.5 * cos((line - 0.5) * 2 * M_PI_F);
         color *= mix(1.0, beam, u.scanlines) * (1 + 0.6 * u.scanlines);
 
-        uint m = uint(in.position.x) % 3;
-        float3 triad = m == 0 ? float3(1, 0.6, 0.6) : (m == 1 ? float3(0.6, 1, 0.6) : float3(0.6, 0.6, 1));
-        color *= mix(float3(1), triad, u.mask) * (1 + 0.35 * u.mask);
+        float3 m = crt_mask(uint2(in.position.xy), u.maskStyle);
+        float3 mean = float3(u.maskStyle < 0.5 ? 0.533 : 0.433);
+        color *= mix(float3(1), m, u.mask) / mix(float3(1), mean, u.mask);
 
         float v = uv.x * uv.y * (1 - uv.x) * (1 - uv.y) * 16;
         color *= mix(1.0, pow(saturate(v), 0.3), u.vignette);
+    }
+
+    if (u.lcdColor > 0.5) {
+        const float3x3 mixer = float3x3(float3(0.90, 0.07, 0.03), float3(0.07, 0.86, 0.07), float3(0.03, 0.07, 0.90));
+        color = saturate(color);
+        color = mixer * color;
+        color = color * float3(1.0, 0.985, 0.93) * 0.94 + float3(0.03, 0.028, 0.022);
     }
 
     if (u.lcd > 0.5) {

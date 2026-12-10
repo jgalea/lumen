@@ -342,6 +342,16 @@ struct ContentView: View {
             case "neutral": settings.look = Look(); settings.luminance = 1; settings.flipHorizontal = false; settings.flipVertical = false; settings.showStats = false
             case "retro": settings.look.retro.enabled = true; settings.look.scaleMode = .integer
             case "lcd": settings.look.lcd.enabled = true; settings.look.scaleMode = .integer
+            case "aperture", "slot", "shadow":
+                settings.look.retro.enabled = true
+                settings.look.retro.mask = 0.7
+                settings.look.retro.maskStyle = MaskStyle(rawValue: preset) ?? .aperture
+                settings.look.scaleMode = .integer
+            case "composite": settings.look.composite = CompositeEffect(enabled: true, strength: 0.7)
+            case "handheldcolors": settings.look.lcd.handheldColors = true
+            case "arcade", "livingroom", "colourhandheld":
+                let names = ["arcade": "Arcade CRT", "livingroom": "Living Room TV", "colourhandheld": "Colour Handheld"]
+                if let look = SavedLook.builtIn.first(where: { $0.name == names[preset] })?.look { settings.look = look }
             case "picture": settings.look.picture = PictureAdjustment(brightness: 0.05, contrast: 1.3, saturation: 0, hue: 0, gamma: 1)
             case "dim": settings.luminance = 0.3
             case "fill": settings.look.scaleMode = .fill

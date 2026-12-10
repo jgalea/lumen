@@ -23,9 +23,9 @@ An iPad monitor for USB-C HDMI capture cards. Plug in a card, connect a console,
 - Freeze frame, mirror and upside-down
 - MetalFX upscaling to the screen's resolution
 - Picture adjustment: brightness, contrast, saturation, hue and gamma
-- CRT effect (curvature, scanlines, phosphor mask, vignette) and an LCD grid effect for handhelds
+- CRT effect (curvature, scanlines, vignette, and aperture grille, slot or shadow mask), composite video softness, and an LCD grid effect with handheld colours
 - Dimming below the iPad's minimum brightness, and boosting into the screen's HDR headroom
-- Saved looks, plus built-in Clean, Retro TV, Handheld LCD and Vivid
+- Saved looks, plus built-in Clean, Retro TV, Handheld LCD, Vivid, Arcade CRT, Living Room TV and Colour Handheld
 - Stats overlay: input and display frame rate, dropped frames, capture-to-screen delay
 - Hardware keyboard shortcuts (hold ⌘ to see them)
 - Built-in test pattern
@@ -55,4 +55,4 @@ open Lumen.xcodeproj
 
 To build for a device, create `Config/Local.xcconfig` with your team: `DEVELOPMENT_TEAM = YOURTEAMID`.
 
-To run without a capture card, launch with `-LumenDemo YES` for the test pattern. `-LumenPreset` takes a comma-separated list (`retro`, `lcd`, `aspect43`, `crop`, `mirror`, `zoom`, `stats`, `freeze`, `dim`, `fill`, `picture`, `neutral`), and `-LumenRecordSeconds 3` records a short clip on launch.
+To run without a capture card, launch with `-LumenDemo YES` for the test pattern. `-LumenPreset` takes a comma-separated list (`retro`, `lcd`, `aspect43`, `crop`, `mirror`, `zoom`, `stats`, `freeze`, `dim`, `fill`, `picture`, `neutral`, `aperture`, `slot`, `shadow`, `composite`, `handheldcolors`, `arcade`, `livingroom`, `colourhandheld`), and `-LumenRecordSeconds 3` records a short clip on launch.
