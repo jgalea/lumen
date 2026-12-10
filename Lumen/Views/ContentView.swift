@@ -39,6 +39,7 @@ struct ContentView: View {
     @State private var floating = false
     @State private var pointerInside = false
     @Environment(\.openSettings) private var openSettings
+    @EnvironmentObject private var app: AppDelegate
     #endif
 
     /// The Mac app owns the settings and capture, so its Settings window and menus share them.
@@ -492,6 +493,14 @@ struct ContentView: View {
         if r.recordsAudio { audio.setSink { r.appendAudio($0, time: $1) } }
         recorder = r
         recordingSince = Date()
+        #if os(macOS)
+        // Quitting, or closing the window, which quits, waits for this to save the recording.
+        app.finishRecording = { [capture, audio] in
+            capture.frames.setSink(nil)
+            audio.setSink(nil)
+            await save(r)
+        }
+        #endif
     }
 
     private func stopRecording() {
@@ -518,18 +527,23 @@ struct ContentView: View {
             }
         }
         #else
-        Task {
-            do {
-                try Recorder.saveToMovies(try await r.finish())
-                show("Recording saved to Movies")
-            } catch Recorder.Failure.denied {
-                show("Lumen couldn't save to the Movies folder")
-            } catch {
-                show("The recording couldn't be saved")
-            }
-        }
+        app.finishRecording = nil
+        Task { await save(r) }
         #endif
     }
+
+    #if os(macOS)
+    private func save(_ r: Recorder) async {
+        do {
+            try Recorder.saveToMovies(try await r.finish())
+            show("Recording saved to Movies")
+        } catch Recorder.Failure.denied {
+            show("Lumen couldn't save to the Movies folder")
+        } catch {
+            show("The recording couldn't be saved")
+        }
+    }
+    #endif
 
     // MARK: Audio and stats
 
