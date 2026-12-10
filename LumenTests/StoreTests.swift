@@ -41,6 +41,29 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(store.message)
     }
 
+    func testPurchaseStaysUnlockedWhileTheEntitlementListLags() async throws {
+        let store = Store(forcePro: false, listsPro: { false })
+        await store.loadProduct()
+        await store.purchase { try await $0.purchase() }
+        XCTAssertTrue(store.isPro)
+        await store.refreshEntitlements()
+        XCTAssertTrue(store.isPro)
+    }
+
+    func testRefundTakesAwayAPurchaseTheListHasntCaughtUpWith() async throws {
+        let store = Store(forcePro: false, listsPro: { false })
+        await store.loadProduct()
+        await store.purchase { try await $0.purchase() }
+        XCTAssertTrue(store.isPro)
+        let bought = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == Store.proID })
+        try session.refundTransaction(identifier: bought.identifier)
+        for _ in 0..<20 where store.isPro {
+            try await Task.sleep(for: .milliseconds(100))
+            await store.refreshEntitlements()
+        }
+        XCTAssertFalse(store.isPro)
+    }
+
     private func buyOutsideTheStore() async throws -> Transaction {
         let products = try await Product.products(for: [Store.proID])
         let product = try XCTUnwrap(products.first)
