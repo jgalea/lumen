@@ -205,7 +205,12 @@ final class CaptureManager: NSObject {
         if let best = preferredMode { apply(best, to: newDevice) }
 
         let running = session
-        queue.async { running.startRunning() }
+        // Held locked while the session starts, or macOS resets the frame duration to the format's slowest (20 fps here).
+        let locked = (try? newDevice.lockForConfiguration()) != nil
+        queue.async {
+            running.startRunning()
+            if locked { newDevice.unlockForConfiguration() }
+        }
         setKeepAwake(true)
         status = .running
     }
