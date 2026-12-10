@@ -364,10 +364,10 @@ final class Renderer: NSObject, MTKViewDelegate {
         // The pixel buffer goes back to its pool once released; keep it until the GPU has finished reading it.
         let inFlight = lastCVTextures
         commands.addCompletedHandler { _ in withExtendedLifetime(inFlight) {} }
-        #if DEBUG && os(macOS)
+        #if DEBUG
         if newFrame, UserDefaults.standard.bool(forKey: "LumenLogStats"), time.isValid {
             let captured = time.seconds
-            drawable.addPresentedHandler { shown in
+            (drawable as MTLDrawable).addPresentedHandler { shown in
                 if shown.presentedTime > 0 { print(String(format: "LUMENGLASS %.1f", (shown.presentedTime - captured) * 1000)) }
             }
         }
