@@ -158,7 +158,7 @@ final class CaptureManager: NSObject {
         }
         let available = AVCaptureDevice.DiscoverySession(deviceTypes: Self.deviceTypes, mediaType: .video, position: .unspecified).devices
         sources = available.map(Self.source(for:))
-        let found = Self.choose(from: sources, picked: pickedSourceID).flatMap { pick in available.first { $0.uniqueID == pick.id } }
+        let found = Self.choose(from: sources, picked: pickedSourceID, current: device?.uniqueID).flatMap { pick in available.first { $0.uniqueID == pick.id } }
         guard let found else {
             stopSession()
             device = nil
@@ -307,10 +307,13 @@ final class CaptureManager: NSObject {
                              isExternal: device.deviceType == .external, isVirtual: isVirtual)
     }
 
-    /// The camera the user picked while it's there, otherwise the first external capture device.
+    /// The camera the user picked while it's there, then the one already showing, so plugging in another camera
+    /// doesn't take the picture away, otherwise the first external capture device.
     /// Virtual cameras and the Mac's own cameras wait to be picked.
-    nonisolated static func choose(from sources: [CaptureSource], picked: String?) -> CaptureSource? {
-        if let picked, let match = sources.first(where: { $0.id == picked }) { return match }
+    nonisolated static func choose(from sources: [CaptureSource], picked: String?, current: String? = nil) -> CaptureSource? {
+        for id in [picked, current].compactMap({ $0 }) {
+            if let match = sources.first(where: { $0.id == id }) { return match }
+        }
         return sources.first { $0.isExternal && !$0.isVirtual }
     }
 
