@@ -20,6 +20,8 @@ struct Framing: Equatable {
     /// The part of the source that holds picture (0...1), with black bars outside it.
     var content = CGRect(x: 0, y: 0, width: 1, height: 1)
     var aspect: CGFloat?
+    /// Horizontal stretch for anamorphic lenses.
+    var desqueeze: CGFloat = 1
     var crop: CGFloat = 0
     var zoom: CGFloat = 1
     /// Offset of the zoomed picture as a fraction of the container size.
@@ -40,12 +42,12 @@ struct Placement: Equatable {
         guard source.width > 0, source.height > 0, container.width > 0, container.height > 0 else {
             return Placement(dest: bounds, uv: full)
         }
-        var area = framing.content.standardized.intersection(full)
-        if area.isNull || area.width <= 0 || area.height <= 0 { area = full }
+        let area = contentArea(framing)
         let crop = min(max(framing.crop, 0), Framing.maxCrop)
         let keep = 1 - 2 * crop
         var shown = CGSize(width: source.width * area.width * keep, height: source.height * area.height * keep)
         if let ratio = framing.aspect, ratio > 0 { shown.width = shown.height * ratio }
+        if framing.desqueeze > 0 { shown.width *= framing.desqueeze }
 
         var base = scaled(source: shown, container: container, mode: mode)
         base.uv = CGRect(x: area.minX + (crop + base.uv.minX * keep) * area.width,
@@ -69,6 +71,26 @@ struct Placement: Equatable {
                         width: visible.width / content.width * base.uv.width,
                         height: visible.height / content.height * base.uv.height)
         return Placement(dest: visible, uv: uv)
+    }
+
+    /// The whole framed picture in the container, including any part that zoom or Fill pushes past the edges.
+    static func pictureRect(source: CGSize, container: CGSize, mode: ScaleMode, framing: Framing = Framing()) -> CGRect {
+        guard source.width > 0, source.height > 0, container.width > 0, container.height > 0 else { return .null }
+        let p = compute(source: source, container: container, mode: mode, framing: framing)
+        guard p.uv.width > 0, p.uv.height > 0 else { return .null }
+        let area = contentArea(framing)
+        let crop = min(max(framing.crop, 0), Framing.maxCrop)
+        let picture = area.insetBy(dx: crop * area.width, dy: crop * area.height)
+        let sx = p.dest.width / p.uv.width, sy = p.dest.height / p.uv.height
+        return CGRect(x: p.dest.minX + (picture.minX - p.uv.minX) * sx,
+                      y: p.dest.minY + (picture.minY - p.uv.minY) * sy,
+                      width: picture.width * sx, height: picture.height * sy)
+    }
+
+    private static func contentArea(_ framing: Framing) -> CGRect {
+        let full = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let area = framing.content.standardized.intersection(full)
+        return area.isNull || area.width <= 0 || area.height <= 0 ? full : area
     }
 
     /// Keeps a zoomed picture covering the screen on any axis where it is larger than the screen, and centred otherwise.

@@ -32,6 +32,35 @@ struct Uniforms {
     var maskStyle: Float = 0
     var composite: Float = 0
     var lcdColor: Float = 0
+    /// Edge threshold for focus peaking; 0 is off.
+    var peaking: Float = 0
+    var peakR: Float = 0
+    var peakG: Float = 0
+    var peakB: Float = 0
+    /// Zebra level as a 0...1 fraction of 100 IRE; 0 is off.
+    var zebra: Float = 0
+    var falseColor: Float = 0
+    var falseColorCount: Float = 0
+    /// Points along each edge of the 3D LUT; 0 is off.
+    var lut: Float = 0
+    var lutMinR: Float = 0
+    var lutMinG: Float = 0
+    var lutMinB: Float = 0
+    var lutMaxR: Float = 1
+    var lutMaxG: Float = 1
+    var lutMaxB: Float = 1
+}
+
+struct WaveformParams {
+    var columns: UInt32
+    var levels: UInt32
+    var samplesX: UInt32
+    var samplesY: UInt32
+    var yuv: Float
+    var flipX: Float
+    var flipY: Float
+    var rangeLow: Float
+    var rangeHigh: Float
 }
 
 /// Values the render loop reads each frame, copied from DisplaySettings on the main thread.
@@ -46,7 +75,7 @@ struct RenderConfig: Equatable {
     var frozen = false
 
     var framing: Framing {
-        Framing(aspect: look.aspect.ratio, crop: CGFloat(look.crop), zoom: zoom, pan: pan)
+        Framing(aspect: look.aspect.ratio, desqueeze: look.camera.desqueeze.factor, crop: CGFloat(look.crop), zoom: zoom, pan: pan)
     }
 }
 
@@ -61,6 +90,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             guard config != oldValue else { return }
             dirty = true
             frames.bars.setEnabled(config.look.autoCrop)
+            loadLUTIfNeeded()
         }
     }
 
@@ -72,6 +102,14 @@ final class Renderer: NSObject, MTKViewDelegate {
     private let frames: FrameBox
     private let queue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
+    private let waveformPipeline: MTLRenderPipelineState
+    private let waveformKernel: MTLComputePipelineState
+    private let waveformBins: MTLBuffer
+    private var waveformGeneration: UInt64 = .max
+    private let falseColorTable = FalseColor.shaderTable
+    private let identityLUT: MTLTexture
+    private var lut: LoadedLUT?
+    private var lutLoading: String?
     private let linearSampler: MTLSamplerState
     private let nearestSampler: MTLSamplerState
     private var textureCache: CVMetalTextureCache?
@@ -118,6 +156,24 @@ final class Renderer: NSObject, MTKViewDelegate {
         desc.colorAttachments[0].pixelFormat = .rgba16Float
         guard let pipeline = try? device.makeRenderPipelineState(descriptor: desc) else { return nil }
         self.pipeline = pipeline
+
+        desc.fragmentFunction = library.makeFunction(name: "waveform_fragment")
+        let blend = desc.colorAttachments[0]!
+        blend.isBlendingEnabled = true
+        blend.sourceRGBBlendFactor = .sourceAlpha
+        blend.destinationRGBBlendFactor = .oneMinusSourceAlpha
+        blend.sourceAlphaBlendFactor = .one
+        blend.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        guard let waveformPipeline = try? device.makeRenderPipelineState(descriptor: desc),
+              let kernel = library.makeFunction(name: "waveform_accumulate"),
+              let waveformKernel = try? device.makeComputePipelineState(function: kernel),
+              let bins = device.makeBuffer(length: WaveformLayout.columns * WaveformLayout.levels * 4, options: .storageModePrivate),
+              let identity = Self.makeLUTTexture(CubeLUT.identity(size: 2), device: device)
+        else { return nil }
+        self.waveformPipeline = waveformPipeline
+        self.waveformKernel = waveformKernel
+        waveformBins = bins
+        identityLUT = identity
 
         func sampler(_ filter: MTLSamplerMinMagFilter) -> MTLSamplerState? {
             let d = MTLSamplerDescriptor()
@@ -230,6 +286,13 @@ final class Renderer: NSObject, MTKViewDelegate {
             }
         }
 
+        if !config.look.camera.waveform {
+            waveformGeneration = .max
+        } else if let source = lastTexture, lastGeneration != waveformGeneration {
+            waveformGeneration = lastGeneration
+            encodeWaveform(source, commands: commands)
+        }
+
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
         if let tex = sampleSource, let source = lastTexture {
             let d = placement.dest
@@ -239,10 +302,24 @@ final class Renderer: NSObject, MTKViewDelegate {
             encoder.setRenderPipelineState(pipeline)
             encoder.setFragmentTexture(tex, index: 0)
             encoder.setFragmentTexture(lastChroma ?? tex, index: 1)
+            encoder.setFragmentTexture(lut?.texture ?? identityLUT, index: 2)
             let nearest = config.look.sharpPixels && sampleSource === lastTexture
             encoder.setFragmentSamplerState(nearest ? nearestSampler : linearSampler, index: 0)
             encoder.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
+            falseColorTable.withUnsafeBytes { encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 1) }
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+
+            if config.look.camera.waveform, view.bounds.width > 0 {
+                let scale = view.drawableSize.width / view.bounds.width
+                let panel = WaveformLayout.panel(in: view.bounds.size)
+                encoder.setViewport(MTLViewport(originX: panel.minX * scale, originY: panel.minY * scale,
+                                                width: panel.width * scale, height: panel.height * scale, znear: 0, zfar: 1))
+                var params = waveformParams(for: source)
+                encoder.setRenderPipelineState(waveformPipeline)
+                encoder.setFragmentBuffer(waveformBins, offset: 0, index: 0)
+                encoder.setFragmentBytes(&params, length: MemoryLayout<WaveformParams>.stride, index: 1)
+                encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            }
         }
         encoder.endEncoding()
         // The pixel buffer goes back to its pool once released; keep it until the GPU has finished reading it.
@@ -258,8 +335,9 @@ final class Renderer: NSObject, MTKViewDelegate {
         let r = config.look.retro
         let lcd = config.look.lcd
         let composite = config.look.composite
+        let camera = config.look.camera
         let uv = placement.uv
-        return Uniforms(
+        var u = Uniforms(
             uvRect: SIMD4(Float(uv.minX), Float(uv.minY), Float(uv.width), Float(uv.height)),
             sourceSize: SIMD2(Float(source.width), Float(source.height)),
             destSize: SIMD2(Float(placement.dest.width), Float(placement.dest.height)),
@@ -270,6 +348,109 @@ final class Renderer: NSObject, MTKViewDelegate {
             lcd: lcd.enabled && !r.enabled ? 1 : 0, lcdGrid: lcd.grid,
             maskStyle: r.maskStyle.shaderIndex, composite: composite.enabled ? composite.strength : 0,
             lcdColor: lcd.enabled && !r.enabled && lcd.handheldColors ? 1 : 0)
+        if camera.peaking {
+            u.peaking = camera.peakingThreshold
+            let c = camera.peakingColor.rgb
+            (u.peakR, u.peakG, u.peakB) = (c.x, c.y, c.z)
+        }
+        if camera.zebras { u.zebra = min(max(camera.zebraLevel, CameraTools.zebraRange.lowerBound), CameraTools.zebraRange.upperBound) / 100 }
+        if camera.falseColor {
+            u.falseColor = 1
+            u.falseColorCount = Float(falseColorTable.count)
+        }
+        if camera.lut, let lut, lut.name == camera.lutName {
+            u.lut = Float(lut.size)
+            (u.lutMinR, u.lutMinG, u.lutMinB) = (lut.domainMin.x, lut.domainMin.y, lut.domainMin.z)
+            (u.lutMaxR, u.lutMaxG, u.lutMaxB) = (lut.domainMax.x, lut.domainMax.y, lut.domainMax.z)
+        }
+        return u
+    }
+
+    private func waveformParams(for source: MTLTexture) -> WaveformParams {
+        let columns = WaveformLayout.columns
+        return WaveformParams(columns: UInt32(columns), levels: UInt32(WaveformLayout.levels),
+                              samplesX: UInt32(columns * 2), samplesY: UInt32(min(source.height, 432)),
+                              yuv: lastYUV, flipX: config.flipHorizontal ? 1 : 0, flipY: config.flipVertical ? 1 : 0,
+                              rangeLow: WaveformLayout.range.lowerBound, rangeHigh: WaveformLayout.range.upperBound)
+    }
+
+    /// Clears the waveform's bins and counts a grid of samples from the frame into them, on the GPU.
+    private func encodeWaveform(_ source: MTLTexture, commands: MTLCommandBuffer) {
+        guard let blit = commands.makeBlitCommandEncoder() else { return }
+        blit.fill(buffer: waveformBins, range: 0..<waveformBins.length, value: 0)
+        blit.endEncoding()
+        guard let compute = commands.makeComputeCommandEncoder() else { return }
+        var params = waveformParams(for: source)
+        compute.setComputePipelineState(waveformKernel)
+        compute.setTexture(source, index: 0)
+        compute.setBuffer(waveformBins, offset: 0, index: 0)
+        compute.setBytes(&params, length: MemoryLayout<WaveformParams>.stride, index: 1)
+        let w = waveformKernel.threadExecutionWidth
+        let h = max(1, waveformKernel.maxTotalThreadsPerThreadgroup / w)
+        let groups = MTLSize(width: (Int(params.samplesX) + w - 1) / w, height: (Int(params.samplesY) + h - 1) / h, depth: 1)
+        compute.dispatchThreadgroups(groups, threadsPerThreadgroup: MTLSize(width: w, height: h, depth: 1))
+        compute.endEncoding()
+    }
+
+    // MARK: LUT
+
+    private struct LoadedLUT {
+        let name: String
+        let texture: MTLTexture
+        let size: Int
+        let domainMin: SIMD3<Float>
+        let domainMax: SIMD3<Float>
+    }
+
+    /// Reads and uploads the chosen LUT off the main thread; the picture shows without it until it's ready.
+    private func loadLUTIfNeeded() {
+        let camera = config.look.camera
+        guard camera.lut, let name = camera.lutName, lut?.name != name, lutLoading != name else { return }
+        lutLoading = name
+        let device = device
+        let log = log
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var loaded: LoadedLUT?
+            do {
+                let cube = try LUTStore.shared.load(name)
+                if let texture = Self.makeLUTTexture(cube, device: device) {
+                    loaded = LoadedLUT(name: name, texture: texture, size: cube.size, domainMin: cube.domainMin, domainMax: cube.domainMax)
+                }
+            } catch {
+                log.error("LUT \(name, privacy: .public) couldn't be loaded: \(error.localizedDescription, privacy: .public)")
+            }
+            DispatchQueue.main.async {
+                guard let self, self.lutLoading == name else { return }
+                self.lutLoading = nil
+                if let loaded {
+                    self.lut = loaded
+                    self.dirty = true
+                }
+            }
+        }
+    }
+
+    static func makeLUTTexture(_ cube: CubeLUT, device: MTLDevice) -> MTLTexture? {
+        let n = cube.size
+        let desc = MTLTextureDescriptor()
+        desc.textureType = .type3D
+        desc.pixelFormat = .rgba16Float
+        desc.width = n
+        desc.height = n
+        desc.depth = n
+        desc.usage = .shaderRead
+        guard let texture = device.makeTexture(descriptor: desc) else { return nil }
+        var texels = [Float16](repeating: 1, count: n * n * n * 4)
+        for (i, v) in cube.values.enumerated() {
+            texels[i * 4] = Float16(v.x)
+            texels[i * 4 + 1] = Float16(v.y)
+            texels[i * 4 + 2] = Float16(v.z)
+        }
+        texels.withUnsafeBytes {
+            texture.replace(region: MTLRegionMake3D(0, 0, 0, n, n, n), mipmapLevel: 0, slice: 0,
+                            withBytes: $0.baseAddress!, bytesPerRow: n * 8, bytesPerImage: n * n * 8)
+        }
+        return texture
     }
 
     /// Wraps the frame's memory as Metal textures without copying: one BGRA texture, or luma and chroma planes for YUV.

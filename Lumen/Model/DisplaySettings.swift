@@ -136,6 +136,7 @@ struct Look: Codable, Equatable {
     var retro = RetroEffect.defaults
     var lcd = LCDEffect.defaults
     var composite = CompositeEffect.defaults
+    var camera = CameraTools.defaults
 
     init() {}
 
@@ -152,6 +153,7 @@ struct Look: Codable, Equatable {
         retro = (try? c.decodeIfPresent(RetroEffect.self, forKey: .retro)) ?? d.retro
         lcd = (try? c.decodeIfPresent(LCDEffect.self, forKey: .lcd)) ?? d.lcd
         composite = (try? c.decodeIfPresent(CompositeEffect.self, forKey: .composite)) ?? d.composite
+        camera = (try? c.decodeIfPresent(CameraTools.self, forKey: .camera)) ?? d.camera
     }
 }
 

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @Bindable var settings: DisplaySettings
@@ -8,6 +9,8 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var naming = false
     @State private var newLookName = ""
+    @State private var importingLUT = false
+    @State private var lutError: String?
 
     private enum Effect: String, CaseIterable, Identifiable {
         case none, crt, lcd
@@ -108,6 +111,8 @@ struct SettingsView: View {
                     }
                 }
 
+                cameraSection
+
                 Section {
                     Toggle("Composite video", isOn: $settings.look.composite.enabled)
                     if settings.look.composite.enabled {
@@ -174,7 +179,78 @@ struct SettingsView: View {
                 Button("Save") { settings.saveLook(named: newLookName) }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Saves scaling, aspect, crop, picture and effect settings.")
+                Text("Saves scaling, aspect, crop, picture, effect and camera tool settings.")
+            }
+            .fileImporter(isPresented: $importingLUT, allowedContentTypes: [UTType(filenameExtension: "cube") ?? .data], onCompletion: importLUT)
+            .alert("Couldn't import the LUT", isPresented: Binding(get: { lutError != nil }, set: { if !$0 { lutError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(lutError ?? "")
+            }
+        }
+    }
+
+    private var cameraSection: some View {
+        Section {
+            Toggle("Focus peaking", isOn: $settings.look.camera.peaking)
+            if settings.look.camera.peaking {
+                Picker("Peaking colour", selection: $settings.look.camera.peakingColor) {
+                    ForEach(PeakingColor.allCases) { Text($0.label).tag($0) }
+                }
+                LabeledSlider("Sensitivity", value: $settings.look.camera.peakingSensitivity, range: 0...1, format: percent)
+            }
+            Toggle("Zebras", isOn: $settings.look.camera.zebras)
+            if settings.look.camera.zebras {
+                LabeledSlider("Zebra level", value: $settings.look.camera.zebraLevel, range: CameraTools.zebraRange, format: { "\(Int($0.rounded()))%" })
+            }
+            Toggle("False colour", isOn: $settings.look.camera.falseColor)
+            if settings.look.camera.falseColor {
+                FalseColorLegend()
+            }
+            Toggle("Waveform", isOn: $settings.look.camera.waveform)
+            Toggle("Frame guides", isOn: $settings.look.camera.guides)
+            if settings.look.camera.guides {
+                Picker("Frame lines", selection: $settings.look.camera.frameLine) {
+                    ForEach(FrameLine.allCases) { Text($0.label).tag($0) }
+                }
+                Toggle("Centre cross", isOn: $settings.look.camera.centreCross)
+                Toggle("Rule of thirds", isOn: $settings.look.camera.thirds)
+                Toggle("Safe areas (90% and 80%)", isOn: $settings.look.camera.safeAreas)
+            }
+            Picker("Anamorphic de-squeeze", selection: $settings.look.camera.desqueeze) {
+                ForEach(Desqueeze.allCases) { Text($0.label).tag($0) }
+            }
+            Toggle("Apply LUT", isOn: $settings.look.camera.lut)
+                .disabled(settings.look.camera.lutName == nil)
+            LabeledContent("LUT", value: settings.look.camera.lutName.map { ($0 as NSString).deletingPathExtension } ?? "None")
+            Button("Import LUT…") { importingLUT = true }
+            if let name = settings.look.camera.lutName {
+                Button("Remove LUT", role: .destructive) {
+                    LUTStore.shared.remove(name)
+                    settings.look.camera.lutName = nil
+                    settings.look.camera.lut = false
+                }
+            }
+        } header: {
+            Text("Camera tools")
+        } footer: {
+            Text("Peaking, zebras, false colour and the waveform read the camera's signal, before the LUT and picture adjustments. The LUT is for monitoring: screenshots and recordings keep the camera's own picture. LUTs are .cube files with 17, 33 or 65 points.")
+        }
+    }
+
+    private func importLUT(_ result: Result<URL, Error>) {
+        guard case .success(let url) = result else { return }
+        Task {
+            do {
+                let name = try await Task.detached(priority: .userInitiated) {
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    return try LUTStore.shared.install(from: url)
+                }.value
+                settings.look.camera.lutName = name
+                settings.look.camera.lut = true
+            } catch {
+                lutError = error.localizedDescription
             }
         }
     }

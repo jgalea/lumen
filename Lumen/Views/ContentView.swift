@@ -23,6 +23,7 @@ struct ContentView: View {
     @State private var recordingSince: Date?
     @State private var stats: Stats?
     @State private var noSignal = false
+    @State private var barContent = BarDetector.full
 
     @Environment(\.scenePhase) private var scenePhase
     private let external = ExternalDisplay.shared
@@ -49,6 +50,11 @@ struct ContentView: View {
                 VideoView(renderer: renderer, config: renderConfig, suspended: pip.isActive || scenePhase == .background)
                     .ignoresSafeArea()
                     .opacity(pip.isActive ? 0 : 1)
+            }
+
+            if isLive, !pip.isActive, settings.look.camera.guides || settings.look.camera.waveform {
+                CameraOverlay(tools: settings.look.camera, picture: pictureRect)
+                    .ignoresSafeArea()
             }
 
             if pip.isActive {
@@ -179,6 +185,12 @@ struct ContentView: View {
     private var maxLuminance: Float {
         let screen = (UIApplication.shared.connectedScenes.first { $0.session.role == .windowApplication } as? UIWindowScene)?.screen
         return Float(max(1, screen?.potentialEDRHeadroom ?? 1))
+    }
+
+    private var pictureRect: CGRect {
+        var framing = renderConfig.framing
+        framing.content = barContent
+        return Placement.pictureRect(source: sourceSize, container: screenSize, mode: settings.look.scaleMode, framing: framing)
     }
 
     private var sourceSize: CGSize {
@@ -348,6 +360,8 @@ struct ContentView: View {
             if ProcessInfo.processInfo.arguments.contains("-LumenForceNoSignal") { missing = isLive }
             #endif
             if missing != noSignal { noSignal = missing }
+            let bars = capture.frames.bars.content
+            if bars != barContent { barContent = bars }
             try? await Task.sleep(for: .milliseconds(250))
         }
     }
@@ -429,6 +443,17 @@ struct ContentView: View {
             case "stats": settings.showStats = true
             case "game": settings.gameMode = true
             case "freeze": frozen = true
+            case "peaking": settings.look.camera.peaking = true
+            case "zebras": settings.look.camera.zebras = true; settings.look.camera.zebraLevel = 72
+            case "falsecolor": settings.look.camera.falseColor = true
+            case "waveform": settings.look.camera.waveform = true
+            case "guides": settings.look.camera.guides = true; settings.look.camera.safeAreas = true
+            case "desqueeze": settings.look.camera.desqueeze = .x200
+            case "lut":
+                if let path = defaults.string(forKey: "LumenLUTFile") {
+                    settings.look.camera.lutName = try? LUTStore.shared.install(from: URL(fileURLWithPath: path))
+                }
+                settings.look.camera.lut = settings.look.camera.lutName != nil
             case "pip":
                 Task {
                     var waited = 0
