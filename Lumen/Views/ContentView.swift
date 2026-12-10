@@ -416,6 +416,14 @@ struct ContentView: View {
                 dropped: now.counters.dropped &- droppedAtStart,
                 latencyMS: renderer?.latency.map { $0 * 1000 },
                 appLatencyMS: renderer?.appLatency.map { $0 * 1000 })
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "LumenLogStats"), let stats {
+                print("LUMENSTATUS \(capture.status) device=\(capture.deviceName ?? "none") interrupted=\(capture.isInterrupted)")
+                print(String(format: "LUMENSTATS %@ in %.0f out %.0f dropped %llu delay %.1f lumen %.2f",
+                             capture.activeMode?.label ?? "-", stats.inputFPS, stats.outputFPS, stats.dropped,
+                             stats.latencyMS ?? -1, stats.appLatencyMS ?? -1))
+            }
+            #endif
             previous = now
         }
     }
