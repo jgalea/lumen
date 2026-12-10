@@ -1,7 +1,9 @@
 import AVFoundation
 import Observation
-import UIKit
 import os
+#if canImport(UIKit)
+import UIKit
+#endif
 
 struct VideoMode: Hashable, Identifiable {
     let width: Int32
@@ -10,6 +12,15 @@ struct VideoMode: Hashable, Identifiable {
 
     var id: String { "\(width)x\(height)@\(fps)" }
     var label: String { "\(width)×\(height) · \(Int(fps.rounded())) fps" }
+}
+
+/// A camera the Mac can see. Only external, non-virtual ones are picked without the user asking.
+struct CaptureSource: Hashable, Identifiable {
+    let id: String
+    let name: String
+    let modelID: String
+    let isExternal: Bool
+    let isVirtual: Bool
 }
 
 @Observable
@@ -26,6 +37,9 @@ final class CaptureManager: NSObject {
 
     private(set) var status: Status = .idle
     private(set) var deviceName: String?
+    /// Every camera that could be shown, and the one that is.
+    private(set) var sources: [CaptureSource] = []
+    private(set) var source: CaptureSource?
     private(set) var modes: [VideoMode] = []
     private(set) var activeMode: VideoMode?
     /// Whether capture keeps running in Split View, Slide Over, Stage Manager and Picture in Picture.
@@ -44,7 +58,8 @@ final class CaptureManager: NSObject {
         }
     }
     var demoEnabled = false {
-        didSet { Task { await refresh() } }
+        // Through start, so turning the pattern off asks for camera access if it was never asked.
+        didSet { Task { await start() } }
     }
 
     let frames = FrameBox()
@@ -55,6 +70,8 @@ final class CaptureManager: NSObject {
     @ObservationIgnored private var device: AVCaptureDevice?
     @ObservationIgnored private var demo: TestPatternSource?
     @ObservationIgnored private var userPickedMode = false
+    @ObservationIgnored private var pickedSourceID = UserDefaults.standard.string(forKey: CaptureManager.pickedSourceKey)
+    @ObservationIgnored private var keepAwake: NSObjectProtocol?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private let log = Logger(subsystem: "com.jeangalea.lumen", category: "capture")
 
@@ -63,7 +80,9 @@ final class CaptureManager: NSObject {
         output.alwaysDiscardsLateVideoFrames = true
         applyPixelFormat()
         output.setSampleBufferDelegate(self, queue: queue)
+        #if os(iOS)
         session.sessionPreset = .inputPriority
+        #endif
         if session.canAddOutput(output) { session.addOutput(output) }
 
         let nc = NotificationCenter.default
@@ -75,7 +94,11 @@ final class CaptureManager: NSObject {
         // Logged so a device test can tell whether the background or another app paused the card.
         let log = self.log
         observers.append(nc.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: .main) { [weak self] note in
+            #if os(iOS)
             let reason = note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int ?? -1
+            #else
+            let reason = -1
+            #endif
             log.notice("Capture interrupted, reason \(reason, privacy: .public)")
             Task { @MainActor in self?.isInterrupted = true }
         })
@@ -86,6 +109,11 @@ final class CaptureManager: NSObject {
     }
 
     func start() async {
+        // The test pattern needs no camera, so it doesn't ask for access.
+        if demoEnabled {
+            await refresh()
+            return
+        }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .notDetermined:
             status = .needsPermission
@@ -96,6 +124,13 @@ final class CaptureManager: NSObject {
             break
         }
         await refresh()
+    }
+
+    /// Shows this camera. A pick of an external card is remembered; a built-in camera only holds until quit.
+    func select(_ source: CaptureSource) {
+        pickedSourceID = source.id
+        UserDefaults.standard.set(source.isExternal ? source.id : nil, forKey: Self.pickedSourceKey)
+        Task { await refresh() }
     }
 
     func select(_ mode: VideoMode) {
@@ -121,10 +156,13 @@ final class CaptureManager: NSObject {
             status = .denied
             return
         }
-        let found = AVCaptureDevice.DiscoverySession(deviceTypes: [.external], mediaType: .video, position: .unspecified).devices.first
+        let available = AVCaptureDevice.DiscoverySession(deviceTypes: Self.deviceTypes, mediaType: .video, position: .unspecified).devices
+        sources = available.map(Self.source(for:))
+        let found = Self.choose(from: sources, picked: pickedSourceID).flatMap { pick in available.first { $0.uniqueID == pick.id } }
         guard let found else {
             stopSession()
             device = nil
+            source = nil
             deviceName = nil
             modes = []
             activeMode = nil
@@ -144,6 +182,7 @@ final class CaptureManager: NSObject {
         if let input = try? AVCaptureDeviceInput(device: newDevice), session.canAddInput(input) {
             session.addInput(input)
         }
+        #if os(iOS)
         // Only settable before the session starts; without it Split View and Stage Manager pause the picture.
         if !session.isRunning, session.isMultitaskingCameraAccessSupported {
             session.isMultitaskingCameraAccessEnabled = true
@@ -151,19 +190,23 @@ final class CaptureManager: NSObject {
         multitaskingEnabled = session.isMultitaskingCameraAccessEnabled
         session.commitConfiguration()
         log.notice("Multitasking camera access supported \(self.session.isMultitaskingCameraAccessSupported, privacy: .public), enabled \(self.multitaskingEnabled, privacy: .public)")
+        #else
+        session.commitConfiguration()
+        #endif
         applyPixelFormat()
         frames.bars.reset()
         frames.signal.reset()
         userPickedMode = false
 
         device = newDevice
+        source = Self.source(for: newDevice)
         deviceName = newDevice.localizedName
         modes = Self.modes(for: newDevice)
         if let best = preferredMode { apply(best, to: newDevice) }
 
         let running = session
         queue.async { running.startRunning() }
-        UIApplication.shared.isIdleTimerDisabled = true
+        setKeepAwake(true)
         status = .running
     }
 
@@ -205,7 +248,21 @@ final class CaptureManager: NSObject {
         if session.isRunning { queue.async { session.stopRunning() } }
         isInterrupted = false
         frames.clear()
-        UIApplication.shared.isIdleTimerDisabled = false
+        setKeepAwake(false)
+    }
+
+    /// Stops the screen sleeping while there's a picture to watch.
+    private func setKeepAwake(_ on: Bool) {
+        #if canImport(UIKit)
+        UIApplication.shared.isIdleTimerDisabled = on
+        #else
+        if on, keepAwake == nil {
+            keepAwake = ProcessInfo.processInfo.beginActivity(options: [.idleDisplaySleepDisabled, .userInitiated], reason: "Showing the capture card")
+        } else if !on, let keepAwake {
+            ProcessInfo.processInfo.endActivity(keepAwake)
+            self.keepAwake = nil
+        }
+        #endif
     }
 
     private func startDemo() {
@@ -220,7 +277,7 @@ final class CaptureManager: NSObject {
         deviceName = "Test Pattern"
         modes = []
         activeMode = VideoMode(width: Int32(TestPatternSource.size.width), height: Int32(TestPatternSource.size.height), fps: 60)
-        UIApplication.shared.isIdleTimerDisabled = true
+        setKeepAwake(true)
         status = .demo
     }
 
@@ -229,6 +286,32 @@ final class CaptureManager: NSObject {
         demo.stop()
         self.demo = nil
         frames.clear()
+    }
+
+    nonisolated static let pickedSourceKey = "captureSource"
+
+    #if os(macOS)
+    /// The Mac also lists its own cameras and Continuity Camera, so the user can pick one when no card is attached.
+    nonisolated static let deviceTypes: [AVCaptureDevice.DeviceType] = [.external, .builtInWideAngleCamera, .continuityCamera]
+    #else
+    nonisolated static let deviceTypes: [AVCaptureDevice.DeviceType] = [.external]
+    #endif
+
+    nonisolated static func source(for device: AVCaptureDevice) -> CaptureSource {
+        #if os(macOS)
+        let isVirtual = device.transportType == Int32(bitPattern: 0x7669_7274) // 'virt'
+        #else
+        let isVirtual = false
+        #endif
+        return CaptureSource(id: device.uniqueID, name: device.localizedName, modelID: device.modelID,
+                             isExternal: device.deviceType == .external, isVirtual: isVirtual)
+    }
+
+    /// The camera the user picked while it's there, otherwise the first external capture device.
+    /// Virtual cameras and the Mac's own cameras wait to be picked.
+    nonisolated static func choose(from sources: [CaptureSource], picked: String?) -> CaptureSource? {
+        if let picked, let match = sources.first(where: { $0.id == picked }) { return match }
+        return sources.first { $0.isExternal && !$0.isVirtual }
     }
 
     nonisolated static func modes(for device: AVCaptureDevice) -> [VideoMode] {

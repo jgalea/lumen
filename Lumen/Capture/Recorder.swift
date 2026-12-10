@@ -1,5 +1,7 @@
 import AVFoundation
+#if canImport(Photos)
 import Photos
+#endif
 
 /// Writes the card's video, and its audio when passthrough is on, to a movie and saves it to Photos.
 final class Recorder: @unchecked Sendable {
@@ -92,6 +94,24 @@ final class Recorder: @unchecked Sendable {
         }
     }
 
+    #if os(macOS)
+    /// Moves the finished movie into the Lumen folder in Movies.
+    static func saveToMovies(_ url: URL) throws {
+        let destination: URL
+        do {
+            destination = try LibraryFolder.newFile(in: .moviesDirectory, extension: "mov")
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw Failure.denied
+        }
+        do {
+            try FileManager.default.moveItem(at: url, to: destination)
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw Failure.writer
+        }
+    }
+    #else
     static func saveToPhotos(_ url: URL) async throws {
         defer { try? FileManager.default.removeItem(at: url) }
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
@@ -102,6 +122,7 @@ final class Recorder: @unchecked Sendable {
             PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: url, options: options)
         }
     }
+    #endif
 
     private func begin(width: Int, height: Int, at time: CMTime) {
         guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return }

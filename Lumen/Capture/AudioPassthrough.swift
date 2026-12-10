@@ -1,9 +1,13 @@
 import AVFoundation
 import Observation
 import os
+#if os(macOS)
+import CoreAudio
+#endif
 
 /// Routes the capture card's USB audio input straight to the speakers, with an optional delay to match the picture.
 /// A tap on the input feeds the level meter and, while recording, the recorder.
+/// On the Mac the input is the card's own audio device, found from its video device, and the output is the default one.
 @Observable
 @MainActor
 final class AudioPassthrough {
@@ -24,6 +28,7 @@ final class AudioPassthrough {
         didSet { applyDelay() }
     }
 
+    #if os(iOS)
     /// Keeps a playback session active while Picture in Picture is up, even with passthrough off, because PiP needs one.
     /// It mixes with other apps, so music from elsewhere keeps playing while Lumen is muted.
     var holdsSession = false {
@@ -42,10 +47,12 @@ final class AudioPassthrough {
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
+    #endif
 
     @ObservationIgnored private let engine = AVAudioEngine()
     @ObservationIgnored private let delayNode = AVAudioUnitDelay()
     @ObservationIgnored private var routeObserver: NSObjectProtocol?
+    @ObservationIgnored private var source: CaptureSource?
     @ObservationIgnored private var restarting = false
     @ObservationIgnored private let sink = OSAllocatedUnfairLock<Sink?>(initialState: nil)
 
@@ -53,12 +60,20 @@ final class AudioPassthrough {
         engine.attach(delayNode)
         delayNode.feedback = 0
         delayNode.wetDryMix = 100
+        #if os(iOS)
         routeObserver = NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
             let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
             Task { @MainActor in self?.routeChanged(reason) }
         }
+        #else
+        // The engine stops itself when a device or its format changes, such as the default output switching to headphones.
+        routeObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.restart() }
+        }
+        #endif
     }
 
+    #if os(iOS)
     /// Starting the engine changes the route itself, so only a new or removed device, or a new input format, restarts it.
     private func routeChanged(_ reason: AVAudioSession.RouteChangeReason?) {
         guard isRunning, !restarting else { return }
@@ -68,10 +83,16 @@ final class AudioPassthrough {
                   format.sampleRate != current.sampleRate || format.channelCount != current.channelCount
             else { return }
         }
+        restart()
+    }
+    #endif
+
+    private func restart() {
+        guard isRunning, !restarting else { return }
         restarting = true
         Task {
             stop(deactivating: false)
-            await start()
+            await start(for: source)
             restarting = false
         }
     }
@@ -80,10 +101,13 @@ final class AudioPassthrough {
         sink.withLock { $0 = newSink }
     }
 
-    func start() async {
+    /// The Mac needs the card's video device to find its audio; the iPad routes whichever USB audio input is plugged in.
+    func start(for source: CaptureSource? = nil) async {
         guard !isRunning else { return }
+        self.source = source
         guard await AVAudioApplication.requestRecordPermission() else { return }
 
+        #if os(iOS)
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetoothA2DP])
@@ -94,9 +118,18 @@ final class AudioPassthrough {
         }
         guard let usb = session.availableInputs?.first(where: { $0.portType == .usbAudio }) else { return }
         try? session.setPreferredInput(usb)
+        #else
+        // Without the card's own audio device nothing plays: the Mac's microphone would only feed back.
+        guard let source, let card = Self.audioDevice(for: source), useInput(card) else { return }
+        #endif
 
         let input = engine.inputNode
+        #if os(macOS)
+        // After a device switch the node's output still has the old device's format; the device's own format is current.
+        let format = input.inputFormat(forBus: 0)
+        #else
         let format = input.outputFormat(forBus: 0)
+        #endif
         guard format.sampleRate > 0 else { return }
         engine.connect(input, to: delayNode, format: format)
         engine.connect(delayNode, to: engine.mainMixerNode, format: format)
@@ -128,13 +161,60 @@ final class AudioPassthrough {
         isRunning = false
         inputFormat = nil
         level = 0
+        #if os(iOS)
         if deactivating { applyHeldSession() }
+        #endif
     }
 
     private func applyDelay() {
         delayNode.delayTime = TimeInterval(max(0, delay)) / 1000
         delayNode.bypass = delay < 1
     }
+
+    #if os(macOS)
+    /// Points the engine's input at one device and keeps its I/O buffer short, for the least delay.
+    private func useInput(_ device: AudioDeviceID) -> Bool {
+        guard let unit = engine.inputNode.audioUnit else { return false }
+        var id = device
+        let set = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
+                                       &id, UInt32(MemoryLayout<AudioDeviceID>.size))
+        guard set == noErr else { return false }
+        var frames: UInt32 = 256
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyBufferFrameSize,
+                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &frames)
+        return true
+    }
+
+    /// The audio input that belongs to the same USB device as the card's video, matched on its USB IDs or its name.
+    nonisolated static func audioDevice(for source: CaptureSource) -> AudioDeviceID? {
+        let inputs = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices
+        let usb = usbIDs(inModelID: source.modelID)
+        let match = usb.flatMap { ids in inputs.first { $0.modelID.uppercased().hasSuffix(ids) } }
+            ?? inputs.first { $0.localizedName == source.name }
+        guard let match else { return nil }
+        var uid = match.uniqueID as CFString
+        var device = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslateUIDToDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        let status = withUnsafeMutablePointer(to: &uid) {
+            AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, UInt32(MemoryLayout<CFString>.size), $0, &size, &device)
+        }
+        return status == noErr && device != kAudioObjectUnknown ? device : nil
+    }
+
+    /// A UVC camera's model ID carries its USB vendor and product in decimal ("UVC Camera VendorID_1452 ProductID_4372");
+    /// the matching audio device ends with them in hex ("…:05AC:1114").
+    nonisolated static func usbIDs(inModelID modelID: String) -> String? {
+        func number(after label: String) -> Int? {
+            guard let range = modelID.range(of: label) else { return nil }
+            return Int(modelID[range.upperBound...].prefix { $0.isNumber })
+        }
+        guard let vendor = number(after: "VendorID_"), let product = number(after: "ProductID_") else { return nil }
+        return String(format: ":%04X:%04X", vendor, product)
+    }
+    #endif
 
     private func installTap(on input: AVAudioInputNode, format: AVAudioFormat) {
         let sink = self.sink

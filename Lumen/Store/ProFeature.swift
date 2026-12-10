@@ -18,6 +18,22 @@ enum ProFeature: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// What this platform offers: the Mac floats its window on top instead of Picture in Picture and has no external display output.
+    static var available: [ProFeature] {
+        #if os(macOS)
+        allCases.filter { $0 != .externalDisplay }
+        #else
+        allCases
+        #endif
+    }
+
+    var title: String {
+        #if os(macOS)
+        if self == .pictureInPicture { return "Float on Top, above other windows" }
+        #endif
+        return rawValue
+    }
+
     /// Launch presets that switch on a Pro feature.
     static func required(forPreset preset: String) -> ProFeature? {
         switch preset {

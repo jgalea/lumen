@@ -141,6 +141,15 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var scalerKey: (Int, Int, Int, Int) = (0, 0, 0, 0)
     private var scaledTexture: MTLTexture?
 
+    /// Whether this device's GPU can run MetalFX upscaling, for settings shown before a renderer exists.
+    static let upscaleAvailable: Bool = {
+        #if canImport(MetalFX)
+        MTLCreateSystemDefaultDevice().map(MTLFXSpatialScalerDescriptor.supportsDevice) ?? false
+        #else
+        false
+        #endif
+    }()
+
     init?(frames: FrameBox) {
         guard let device = MTLCreateSystemDefaultDevice(),
               let queue = device.makeCommandQueue(),

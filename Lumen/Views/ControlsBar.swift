@@ -6,11 +6,19 @@ struct ControlsBar: View {
     let audioLevel: Float
     let isRecording: Bool
     let isFrozen: Bool
+    #if os(iOS)
     let pip: PictureInPicture
+    #else
+    let isFloating: Bool
+    #endif
     let onSnapshot: () -> Void
     let onRecord: () -> Void
     let onFreeze: () -> Void
+    #if os(iOS)
     let onPictureInPicture: () -> Void
+    #else
+    let onFloat: () -> Void
+    #endif
     let onSettings: () -> Void
     @Environment(Store.self) private var store
     @Environment(\.showPaywall) private var showPaywall
@@ -26,7 +34,7 @@ struct ControlsBar: View {
                 topBar(showsName: false, folded: true)
             }
             .padding(.horizontal, 16)
-            .padding(.top, 12)
+            .padding(.top, Self.topInset)
 
             Spacer()
 
@@ -46,7 +54,19 @@ struct ControlsBar: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
+        #if os(macOS)
+        .buttonStyle(.borderless)
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        #endif
     }
+
+    #if os(macOS)
+    /// Clears the window's close, minimise and zoom buttons.
+    private static let topInset: CGFloat = 34
+    #else
+    private static let topInset: CGFloat = 12
+    #endif
 
     private func topBar(showsName: Bool, folded: Bool) -> some View {
         HStack(spacing: folded ? 4 : 12) {
@@ -82,6 +102,7 @@ struct ControlsBar: View {
                         .disabled(!isLive)
                     Button("Screenshot", systemImage: "camera.fill", action: onSnapshot)
                         .disabled(!isLive)
+                    #if os(iOS)
                     if PictureInPicture.isSupported {
                         Button(action: onPictureInPicture) {
                             Label(pipLabel, systemImage: pip.isActive ? "pip.exit" : "pip.enter")
@@ -89,6 +110,12 @@ struct ControlsBar: View {
                         }
                         .disabled(!canUsePictureInPicture)
                     }
+                    #else
+                    Button(action: onFloat) {
+                        Label(floatLabel, systemImage: isFloating ? "pin.slash" : "pin")
+                        if !store.isPro { Text("Lumen Pro") }
+                    }
+                    #endif
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .font(.title3)
@@ -101,11 +128,16 @@ struct ControlsBar: View {
                 barButton("camera.fill", label: "Screenshot", action: onSnapshot)
                     .disabled(!isLive)
                 recordButton
+                #if os(iOS)
                 if PictureInPicture.isSupported {
                     barButton(pip.isActive ? "pip.exit" : "pip.enter", label: pipLabel, action: onPictureInPicture)
                         .disabled(!canUsePictureInPicture)
                         .proGated(.pictureInPicture, badge: true)
                 }
+                #else
+                barButton(isFloating ? "pin.fill" : "pin", label: floatLabel, action: onFloat)
+                    .proGated(.pictureInPicture, badge: true)
+                #endif
             }
             toolsMenu
             barButton("slider.horizontal.3", label: "Settings", action: onSettings)
@@ -165,13 +197,14 @@ struct ControlsBar: View {
         }
     }
 
+    #if os(iOS)
     private var pipLabel: String { pip.isActive ? "Exit Picture in Picture" : "Picture in Picture" }
     private var canUsePictureInPicture: Bool { pip.isActive || (isLive && pip.isPossible) }
+    #else
+    private var floatLabel: String { isFloating ? "Stop Floating on Top" : "Float on Top" }
+    #endif
 
-    private var maxLuminance: Float {
-        let screen = (UIApplication.shared.connectedScenes.first { $0.session.role == .windowApplication } as? UIWindowScene)?.screen
-        return Float(screen?.potentialEDRHeadroom ?? 1)
-    }
+    private var maxLuminance: Float { Screen.maxLuminance }
 
     private var luminanceLabel: String {
         if settings.luminance < 0.99 { return "Dim \(Int((settings.luminance * 100).rounded()))%" }
@@ -228,8 +261,8 @@ struct EmptyStateView: View {
                     .buttonStyle(.bordered)
                     .padding(.top, 8)
             }
-            if status == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
-                Button("Open Settings") { openURL(url) }
+            if status == .denied, let url = URL(string: Self.privacySettings) {
+                Button(Self.openSettingsTitle) { openURL(url) }
                     .buttonStyle(.borderedProminent)
                     .padding(.top, 8)
             }
@@ -247,11 +280,23 @@ struct EmptyStateView: View {
 
     private var message: String {
         switch status {
-        case .denied: "Lumen reads the capture card as a camera. Turn on Camera for Lumen in Settings."
+        case .denied: "Lumen reads the capture card as a camera. Turn on Camera for Lumen in \(Self.settingsName)."
         case .needsPermission, .idle: ""
-        default: "Plug a USB-C HDMI capture card into the iPad, then connect your console, camera or computer to it. The picture appears here automatically."
+        default: "Plug a USB-C HDMI capture card into the \(Self.device), then connect your console, camera or computer to it. The picture appears here automatically."
         }
     }
+
+    #if os(macOS)
+    private static let device = "Mac"
+    private static let settingsName = "System Settings > Privacy & Security > Camera"
+    private static let privacySettings = "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera"
+    private static let openSettingsTitle = "Open System Settings"
+    #else
+    private static let device = "iPad"
+    private static let settingsName = "Settings"
+    private static let privacySettings = UIApplication.openSettingsURLString
+    private static let openSettingsTitle = "Open Settings"
+    #endif
 }
 
 struct NoSignalView: View {
