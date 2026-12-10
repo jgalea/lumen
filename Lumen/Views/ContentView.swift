@@ -166,7 +166,7 @@ struct ContentView: View {
         }
         #else
         .background {
-            WindowControl(aspect: windowAspect, floating: floating, chromeVisible: chromeVisible)
+            WindowControl(aspect: windowAspect, floating: floating, chromeVisible: chromeVisible, zoomed: zoom > 1)
                 .frame(width: 0, height: 0)
         }
         .contentShape(Rectangle())
