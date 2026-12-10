@@ -80,7 +80,12 @@ final class Store {
                 } else {
                     message = "The App Store couldn't confirm this purchase. Try Restore Purchase."
                 }
-                await refreshEntitlements()
+                // On the Mac the entitlement list can lag a moment behind a purchase; a verified one unlocks straight away.
+                if Self.grantsPro(result) {
+                    isPro = true
+                } else {
+                    await refreshEntitlements()
+                }
             case .pending:
                 message = "Waiting for approval. Lumen Pro unlocks as soon as the purchase is approved."
             case .userCancelled:

@@ -48,6 +48,11 @@ final class StoreTests: XCTestCase {
             throw XCTSkip("the test session didn't complete the purchase")
         }
         await transaction.finish()
+        // The Mac lists a new purchase among the entitlements a moment after it completes.
+        for _ in 0..<20 {
+            if await Transaction.currentEntitlements.contains(where: Store.grantsPro) { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
         return transaction
     }
 
