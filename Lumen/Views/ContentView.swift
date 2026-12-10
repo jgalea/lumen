@@ -343,7 +343,7 @@ struct ContentView: View {
 
     private func watchSignal() async {
         while !Task.isCancelled {
-            var missing = capture.status == .running && capture.frames.signal.noPicture()
+            var missing = capture.status == .running && !capture.isInterrupted && capture.frames.signal.noPicture()
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-LumenForceNoSignal") { missing = isLive }
             #endif

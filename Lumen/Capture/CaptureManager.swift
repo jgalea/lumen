@@ -30,6 +30,8 @@ final class CaptureManager: NSObject {
     private(set) var activeMode: VideoMode?
     /// Whether capture keeps running in Split View, Slide Over, Stage Manager and Picture in Picture.
     private(set) var multitaskingEnabled = false
+    /// The system paused the session, for example for Split View without multitasking access or another app using the camera.
+    private(set) var isInterrupted = false
     /// MetalFX needs RGB frames; otherwise the card's own YUV frames skip a conversion step.
     var prefersRGB = false {
         didSet { if prefersRGB != oldValue { applyPixelFormat() } }
@@ -72,12 +74,14 @@ final class CaptureManager: NSObject {
         }
         // Logged so a device test can tell whether the background or another app paused the card.
         let log = self.log
-        observers.append(nc.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: .main) { note in
+        observers.append(nc.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: .main) { [weak self] note in
             let reason = note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int ?? -1
             log.notice("Capture interrupted, reason \(reason, privacy: .public)")
+            Task { @MainActor in self?.isInterrupted = true }
         })
-        observers.append(nc.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: session, queue: .main) { _ in
+        observers.append(nc.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: session, queue: .main) { [weak self] _ in
             log.notice("Capture interruption ended")
+            Task { @MainActor in self?.resumed() }
         })
     }
 
@@ -184,6 +188,12 @@ final class CaptureManager: NSObject {
         }
     }
 
+    /// Frames stopped while the session was paused; the card gets a fresh grace period before the picture is judged.
+    private func resumed() {
+        isInterrupted = false
+        frames.signal.reset()
+    }
+
     private func applyPixelFormat() {
         let yuv = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         let type = !prefersRGB && output.availableVideoPixelFormatTypes.contains(yuv) ? yuv : kCVPixelFormatType_32BGRA
@@ -193,6 +203,7 @@ final class CaptureManager: NSObject {
     private func stopSession() {
         let session = self.session
         if session.isRunning { queue.async { session.stopRunning() } }
+        isInterrupted = false
         frames.clear()
         UIApplication.shared.isIdleTimerDisabled = false
     }
