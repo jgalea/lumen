@@ -112,13 +112,22 @@ struct PaywallView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(20)
                 .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-                if !store.isPro { actions }
             }
             .frame(maxWidth: 460)
             .padding(.horizontal, 24)
             .padding(.vertical, 20)
             .frame(maxWidth: .infinity)
+        }
+        // The list outgrows a form sheet, so Buy and Restore stay in view below it.
+        .safeAreaInset(edge: .bottom) {
+            if !store.isPro {
+                actions
+                    .frame(maxWidth: 460)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 16)
+                    .frame(maxWidth: .infinity)
+                    .background(.bar)
+            }
         }
         .navigationTitle("Lumen Pro")
         .navigationBarTitleDisplayMode(.inline)

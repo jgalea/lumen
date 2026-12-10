@@ -8,6 +8,13 @@ enum ProFeature: String, CaseIterable, Identifiable {
     case recording = "Video recording with the card's sound"
     case pictureInPicture = "Picture in Picture over other apps"
     case externalDisplay = "Full-screen picture on an external display"
+    case focusPeaking = "Focus peaking in your choice of colour"
+    case zebras = "Zebras at an exposure level you set"
+    case falseColor = "False colour exposure map"
+    case waveform = "Luma waveform"
+    case frameGuides = "Frame lines, centre cross, thirds and safe areas"
+    case desqueeze = "Anamorphic de-squeeze"
+    case luts = "3D LUTs from .cube files"
 
     var id: String { rawValue }
 
@@ -17,6 +24,13 @@ enum ProFeature: String, CaseIterable, Identifiable {
         case "retro", "lcd", "aperture", "slot", "shadow", "composite", "handheldcolors": .effects
         case "arcade", "livingroom", "colourhandheld": .looks
         case "pip": .pictureInPicture
+        case "peaking": .focusPeaking
+        case "zebras": .zebras
+        case "falsecolor": .falseColor
+        case "waveform": .waveform
+        case "guides": .frameGuides
+        case "desqueeze": .desqueeze
+        case "lut": .luts
         default: nil
         }
     }
@@ -31,6 +45,22 @@ extension Look {
         look.lcd.enabled = false
         look.composite.enabled = false
         return look
+    }
+}
+
+extension CameraTools {
+    /// The camera tools as used without Lumen Pro: all off. The saved choices stay, so they come back after a purchase.
+    func allowed(isPro: Bool) -> CameraTools {
+        guard !isPro else { return self }
+        var tools = self
+        tools.peaking = false
+        tools.zebras = false
+        tools.falseColor = false
+        tools.waveform = false
+        tools.guides = false
+        tools.desqueeze = .off
+        tools.lut = false
+        return tools
     }
 }
 

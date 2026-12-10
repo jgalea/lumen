@@ -13,6 +13,7 @@ struct ControlsBar: View {
     let onPictureInPicture: () -> Void
     let onSettings: () -> Void
     @Environment(Store.self) private var store
+    @Environment(\.showPaywall) private var showPaywall
 
     private var isLive: Bool { capture.status == .running || capture.status == .demo }
 
@@ -123,25 +124,45 @@ struct ControlsBar: View {
 
     private var toolsMenu: some View {
         Menu {
-            Toggle(isOn: $settings.camera.peaking) { Label("Focus Peaking", systemImage: "scope") }
-            Toggle(isOn: $settings.camera.zebras) { Label("Zebras", systemImage: "line.diagonal") }
-            Toggle(isOn: $settings.camera.falseColor) { Label("False Colour", systemImage: "paintpalette") }
-            Toggle(isOn: $settings.camera.waveform) { Label("Waveform", systemImage: "waveform.path.ecg") }
-            Toggle(isOn: $settings.camera.guides) { Label("Frame Guides", systemImage: "rectangle.dashed") }
-            Picker(selection: $settings.camera.desqueeze) {
-                ForEach(Desqueeze.allCases) { Text($0.label).tag($0) }
-            } label: {
-                Label("De-squeeze", systemImage: "arrow.left.and.right")
+            gatedToggle("Focus Peaking", systemImage: "scope", .focusPeaking, isOn: $settings.camera.peaking)
+            gatedToggle("Zebras", systemImage: "line.diagonal", .zebras, isOn: $settings.camera.zebras)
+            gatedToggle("False Colour", systemImage: "paintpalette", .falseColor, isOn: $settings.camera.falseColor)
+            gatedToggle("Waveform", systemImage: "waveform.path.ecg", .waveform, isOn: $settings.camera.waveform)
+            gatedToggle("Frame Guides", systemImage: "rectangle.dashed", .frameGuides, isOn: $settings.camera.guides)
+            if store.isPro {
+                Picker(selection: $settings.camera.desqueeze) {
+                    ForEach(Desqueeze.allCases) { Text($0.label).tag($0) }
+                } label: {
+                    Label("De-squeeze", systemImage: "arrow.left.and.right")
+                }
+                .pickerStyle(.menu)
+            } else {
+                proButton("De-squeeze", systemImage: "arrow.left.and.right", .desqueeze)
             }
-            .pickerStyle(.menu)
-            Toggle(isOn: $settings.camera.lut) { Label("LUT", systemImage: "camera.filters") }
-                .disabled(settings.camera.lutName == nil)
+            gatedToggle("LUT", systemImage: "camera.filters", .luts, isOn: $settings.camera.lut)
+                .disabled(store.isPro && settings.camera.lutName == nil)
         } label: {
             Image(systemName: "camera.aperture")
                 .font(.title3)
                 .frame(width: 44, height: 44)
         }
         .accessibilityLabel("Camera tools")
+    }
+
+    /// Menu items can't carry the Pro tag's tap, so without Lumen Pro each tool is a button that opens the paywall.
+    @ViewBuilder private func gatedToggle(_ title: String, systemImage: String, _ feature: ProFeature, isOn: Binding<Bool>) -> some View {
+        if store.isPro {
+            Toggle(isOn: isOn) { Label(title, systemImage: systemImage) }
+        } else {
+            proButton(title, systemImage: systemImage, feature)
+        }
+    }
+
+    private func proButton(_ title: String, systemImage: String, _ feature: ProFeature) -> some View {
+        Button { showPaywall(feature) } label: {
+            Label(title, systemImage: systemImage)
+            Text("Lumen Pro")
+        }
     }
 
     private var pipLabel: String { pip.isActive ? "Exit Picture in Picture" : "Picture in Picture" }

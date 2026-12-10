@@ -48,6 +48,10 @@ A one-time purchase adds:
 - Video recording in HEVC with the card's sound, saved to Photos
 - Picture in Picture, to keep the picture floating over other apps
 - Full-screen picture on an external display or AirPlay screen, with the controls on the iPad
+- Camera tools for monitoring a camera: focus peaking, zebras, false colour and a luma waveform
+- Frame lines for 2.39:1, 1.85:1, 4:3, 1:1 and 9:16, with a centre cross, rule of thirds and 90% and 80% safe areas
+- Anamorphic de-squeeze at 1.33×, 1.5×, 1.8× and 2×
+- 3D LUTs from .cube files, applied to the monitor picture while screenshots and recordings keep the camera's own colour
 
 PRIVACY
 Lumen collects no data. The picture and sound stay on your iPad, and screenshots and recordings go only to your photo library.
@@ -79,7 +83,7 @@ Result: 4+.
 - Display name: Lumen Pro
 - Description: Effects, all looks, recording, PiP and more
 - Review screenshot: the paywall (Settings, Lumen Pro)
-- Review note: Unlocks the retro effects, the extra built-in looks, saved looks, recording, Picture in Picture and external display output. Settings > Lumen Pro shows the purchase and Restore Purchase.
+- Review note: Unlocks the retro effects, the extra built-in looks, saved looks, recording, Picture in Picture, external display output and the camera tools (focus peaking, zebras, false colour, waveform, frame guides, anamorphic de-squeeze and LUTs). Settings > Lumen Pro shows the purchase and Restore Purchase.
 
 ## App Review notes
 
@@ -91,7 +95,7 @@ To review without a capture card:
 2. On the "Connect a capture card" screen, tap Show Test Pattern. The test pattern also has a switch in Settings (slider icon at the top right) under Source > Test pattern.
 3. The test pattern runs at 60 fps through the same picture pipeline as a card, so scaling, zoom, picture adjustments, Game Mode, stats and screenshots all work on it.
 
-Lumen Pro (`com.jeangalea.lumen.pro`, non-consumable): tap the record or Picture in Picture button in the top bar, a look other than Clean, or the CRT or LCD grid effect in Settings, and the Lumen Pro sheet opens with Buy and Restore Purchase. After buying in the sandbox, those features work on the test pattern. Settings > Lumen Pro shows the status and Restore Purchase.
+Lumen Pro (`com.jeangalea.lumen.pro`, non-consumable): tap the record or Picture in Picture button in the top bar, an item in the camera tools menu (aperture icon in the top bar), a look other than Clean, the CRT or LCD grid effect, or a camera tool in Settings, and the Lumen Pro sheet opens with Buy and Restore Purchase. After buying in the sandbox, those features work on the test pattern. Settings > Lumen Pro shows the status and Restore Purchase.
 
 The audio background mode keeps the card's sound playing while the picture is in Picture in Picture over other apps.
 

@@ -38,7 +38,7 @@ An iPad monitor for USB-C HDMI capture cards. Plug in a card, connect a console,
 
 ## Lumen Pro
 
-The monitor itself is free. A one-time Lumen Pro purchase adds the CRT, composite and LCD effects, every built-in look, saved looks, recording, Picture in Picture and external display output.
+The monitor itself is free. A one-time Lumen Pro purchase adds the CRT, composite and LCD effects, every built-in look, saved looks, recording, Picture in Picture, external display output and the camera tools.
 
 ## Keyboard
 

@@ -56,8 +56,8 @@ struct ContentView: View {
                     .opacity(pip.isActive ? 0 : 1)
             }
 
-            if isLive, !pip.isActive, settings.camera.guides || settings.camera.waveform {
-                CameraOverlay(tools: settings.camera, picture: pictureRect)
+            if isLive, !pip.isActive, camera.guides || camera.waveform {
+                CameraOverlay(tools: camera, picture: pictureRect)
                     .ignoresSafeArea()
             }
 
@@ -206,10 +206,12 @@ struct ContentView: View {
     private var renderConfig: RenderConfig {
         var look = settings.look.allowed(isPro: store.isPro)
         look.upscale = wantsUpscale
-        return RenderConfig(look: look, camera: settings.camera, luminance: min(settings.luminance, maxLuminance),
+        return RenderConfig(look: look, camera: camera, luminance: min(settings.luminance, maxLuminance),
                      flipHorizontal: settings.flipHorizontal, flipVertical: settings.flipVertical,
                      zoom: zoom, pan: pan, frozen: frozen)
     }
+
+    private var camera: CameraTools { settings.camera.allowed(isPro: store.isPro) }
 
     private var maxLuminance: Float {
         let screen = (UIApplication.shared.connectedScenes.first { $0.session.role == .windowApplication } as? UIWindowScene)?.screen

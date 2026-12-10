@@ -204,26 +204,38 @@ struct SettingsView: View {
         }
     }
 
+    /// The camera tools as they work now: without Lumen Pro they show as off, keeping the saved choices.
+    private var camera: CameraTools { settings.camera.allowed(isPro: store.isPro) }
+
+    private func camera<T>(_ key: WritableKeyPath<CameraTools, T>) -> Binding<T> {
+        Binding(get: { camera[keyPath: key] }, set: { settings.camera[keyPath: key] = $0 })
+    }
+
     private var cameraSection: some View {
         Section {
-            Toggle("Focus peaking", isOn: $settings.camera.peaking)
-            if settings.camera.peaking {
+            Toggle("Focus peaking", isOn: camera(\.peaking))
+                .proGated(.focusPeaking)
+            if camera.peaking {
                 Picker("Peaking colour", selection: $settings.camera.peakingColor) {
                     ForEach(PeakingColor.allCases) { Text($0.label).tag($0) }
                 }
                 LabeledSlider("Sensitivity", value: $settings.camera.peakingSensitivity, range: 0...1, format: percent)
             }
-            Toggle("Zebras", isOn: $settings.camera.zebras)
-            if settings.camera.zebras {
+            Toggle("Zebras", isOn: camera(\.zebras))
+                .proGated(.zebras)
+            if camera.zebras {
                 LabeledSlider("Zebra level", value: $settings.camera.zebraLevel, range: CameraTools.zebraRange, format: { "\(Int($0.rounded()))%" })
             }
-            Toggle("False colour", isOn: $settings.camera.falseColor)
-            if settings.camera.falseColor {
+            Toggle("False colour", isOn: camera(\.falseColor))
+                .proGated(.falseColor)
+            if camera.falseColor {
                 FalseColorLegend()
             }
-            Toggle("Waveform", isOn: $settings.camera.waveform)
-            Toggle("Frame guides", isOn: $settings.camera.guides)
-            if settings.camera.guides {
+            Toggle("Waveform", isOn: camera(\.waveform))
+                .proGated(.waveform)
+            Toggle("Frame guides", isOn: camera(\.guides))
+                .proGated(.frameGuides)
+            if camera.guides {
                 Picker("Frame lines", selection: $settings.camera.frameLine) {
                     ForEach(FrameLine.allCases) { Text($0.label).tag($0) }
                 }
@@ -231,11 +243,13 @@ struct SettingsView: View {
                 Toggle("Rule of thirds", isOn: $settings.camera.thirds)
                 Toggle("Safe areas (90% and 80%)", isOn: $settings.camera.safeAreas)
             }
-            Picker("Anamorphic de-squeeze", selection: $settings.camera.desqueeze) {
+            Picker("Anamorphic de-squeeze", selection: camera(\.desqueeze)) {
                 ForEach(Desqueeze.allCases) { Text($0.label).tag($0) }
             }
-            Toggle("Apply LUT", isOn: $settings.camera.lut)
+            .proGated(.desqueeze)
+            Toggle("Apply LUT", isOn: camera(\.lut))
                 .disabled(settings.camera.lutName == nil)
+                .proGated(.luts)
             LabeledContent("LUT", value: settings.camera.lutName.map { ($0 as NSString).deletingPathExtension } ?? "None")
             if let failed = settings.lutFailure {
                 Text(LUTStore.failureMessage(for: failed))
@@ -243,6 +257,7 @@ struct SettingsView: View {
                     .foregroundStyle(.red)
             }
             Button("Import LUT…") { importingLUT = true }
+                .proGated(.luts)
             if let name = settings.camera.lutName {
                 Button("Remove LUT", role: .destructive) {
                     LUTStore.shared.remove(name)
@@ -290,7 +305,7 @@ struct SettingsView: View {
             }
         } footer: {
             if !store.isPro {
-                Text("Adds retro effects, every look, recording, Picture in Picture and external displays.")
+                Text("Adds retro effects, every look, camera tools, recording, Picture in Picture and external displays.")
             }
         }
     }
