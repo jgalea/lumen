@@ -5,11 +5,11 @@
 [![License](https://img.shields.io/badge/LICENSE-MIT-5C9E31?style=for-the-badge)](LICENSE)
 [![Built by](https://img.shields.io/badge/BUILT%20BY-JEAN%20GALEA-8A2BE2?style=for-the-badge)](https://github.com/jgalea)
 
-**Turn an iPad into a monitor for any HDMI source.**
+**Turn an iPad or a Mac into a monitor for any HDMI source.**
 
 </div>
 
-An iPad monitor for USB-C HDMI capture cards. Plug in a card, connect a console, camera or computer, and the picture fills the screen with its sound on the speakers.
+An iPad and Mac monitor for USB-C HDMI capture cards. Plug in a card, connect a console, camera or computer, and the picture fills the screen with its sound on the speakers.
 
 ## Features
 
@@ -36,6 +36,10 @@ An iPad monitor for USB-C HDMI capture cards. Plug in a card, connect a console,
 - Troubleshooting help when the card is connected but sends no picture
 - Built-in test pattern
 
+## On the Mac
+
+The Mac app is a native macOS app built from the same code. The window is just the picture: it keeps the picture's shape as you resize it, the controls appear when the pointer moves over it, and double-clicking goes full screen. Float on Top keeps the window above other apps, in place of Picture in Picture. The View and Capture menus carry every control, with the same single-key shortcuts, and the Capture menu picks between cards and cameras when there's more than one. Screenshots go to Pictures/Lumen and recordings to Movies/Lumen. Lumen Pro is one purchase for both.
+
 ## Lumen Pro
 
 The monitor itself is free. A one-time Lumen Pro purchase adds the CRT, composite and LCD effects, every built-in look, saved looks, recording, Picture in Picture, external display output and the camera tools.
@@ -52,19 +56,21 @@ The monitor itself is free. A one-time Lumen Pro purchase adds the CRT, composit
 | I | Show stats |
 | G | Game Mode |
 | 0 | Reset zoom |
-| P | Picture in Picture |
+| P | Picture in Picture (Float on Top on the Mac) |
 | ↑ ↓ | Brightness |
 | ⌘ , | Settings |
 
 ## Building
 
-Requires Xcode 16 or later and iPadOS 17. The project is generated with [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+Requires Xcode 16 or later, and iPadOS 17 or macOS 14. The project is generated with [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 
 ```sh
 xcodegen generate
 open Lumen.xcodeproj
 ```
 
+The `Lumen` scheme builds the iPad app and `LumenMac` the Mac app, from the same sources.
+
 To build for a device, create `Config/Local.xcconfig` with your team: `DEVELOPMENT_TEAM = YOURTEAMID`.
 
-To run without a capture card, launch with `-LumenDemo YES` for the test pattern. `-LumenPreset` takes a comma-separated list (`retro`, `lcd`, `aspect43`, `crop`, `mirror`, `zoom`, `stats`, `game`, `freeze`, `dim`, `fill`, `picture`, `neutral`, `aperture`, `slot`, `shadow`, `composite`, `handheldcolors`, `arcade`, `livingroom`, `colourhandheld`, `pip`, `peaking`, `zebras`, `falsecolor`, `waveform`, `guides`, `desqueeze`, `lut`), `-LumenLUTFile /path/to/file.cube` imports a LUT for the `lut` preset, and `-LumenRecordSeconds 3` records a short clip on launch. Debug builds take `-LumenPro YES` to unlock Pro without a purchase, and `-LumenLandscape YES` to turn to landscape when the app runs full screen. Running from Xcode uses `Config/Lumen.storekit`, so purchases work in the simulator without App Store Connect.
+To run without a capture card, launch with `-LumenDemo YES` for the test pattern. `-LumenPreset` takes a comma-separated list (`retro`, `lcd`, `aspect43`, `crop`, `mirror`, `zoom`, `stats`, `game`, `freeze`, `dim`, `fill`, `picture`, `neutral`, `aperture`, `slot`, `shadow`, `composite`, `handheldcolors`, `arcade`, `livingroom`, `colourhandheld`, `pip`, `peaking`, `zebras`, `falsecolor`, `waveform`, `guides`, `desqueeze`, `lut`), `-LumenLUTFile /path/to/file.cube` imports a LUT for the `lut` preset, and `-LumenRecordSeconds 3` records a short clip on launch. Debug builds take `-LumenPro YES` to unlock Pro without a purchase, `-LumenLandscape YES` to turn to landscape when the app runs full screen, `-LumenLogStats YES` to print the capture status and delay once a second, and `-LumenDrawHidden YES` to keep drawing while the Mac app is hidden, for window captures in automated tests. On the Mac, the `pip` preset turns on Float on Top. Running from Xcode uses `Config/Lumen.storekit`, so purchases work in the simulator without App Store Connect.

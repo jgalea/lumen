@@ -5,7 +5,9 @@ struct ContentView: View {
     @State private var capture: CaptureManager
     @State private var audio = AudioPassthrough()
     @State private var renderer: Renderer?
+    #if os(iOS)
     @State private var pip: PictureInPicture
+    #endif
     @State private var controlsVisible = true
     @State private var showSettings = false
     @State private var paywall: ProFeature?
@@ -26,38 +28,68 @@ struct ContentView: View {
     @State private var noSignal = false
     @State private var wasBackgrounded = false
     @State private var barContent = BarDetector.full
+    @State private var pointerOnControls = false
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
     @Environment(Store.self) private var store
+    #if os(iOS)
     private let external = ExternalDisplay.shared
+    #else
+    @State private var floating = false
+    @State private var pointerInside = false
+    @Environment(\.openSettings) private var openSettings
+    #endif
 
-    init() {
-        let capture = CaptureManager()
+    /// The Mac app owns the settings and capture, so its Settings window and menus share them.
+    init(settings: DisplaySettings? = nil, capture: CaptureManager? = nil) {
+        let capture = capture ?? CaptureManager()
+        _settings = State(initialValue: settings ?? DisplaySettings())
         _capture = State(initialValue: capture)
         _renderer = State(initialValue: Renderer(frames: capture.frames))
+        #if os(iOS)
         _pip = State(initialValue: PictureInPicture(frames: capture.frames))
+        #endif
     }
 
     private var isLive: Bool { capture.status == .running || capture.status == .demo }
+
+    private var videoSuspended: Bool {
+        #if DEBUG
+        // Background QA launches the app hidden; this keeps the picture drawing so a capture of the window shows it.
+        if UserDefaults.standard.bool(forKey: "LumenDrawHidden") { return pictureAway }
+        #endif
+        return pictureAway || scenePhase == .background
+    }
+
+    /// The picture has moved to the Picture in Picture window, so this one steps aside.
+    private var pictureAway: Bool {
+        #if os(iOS)
+        pip.isActive
+        #else
+        false
+        #endif
+    }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
+            #if os(iOS)
             // While the picture floats, the system draws its own "playing in Picture in Picture" placeholder in this layer.
             if PictureInPicture.isSupported {
                 PictureInPictureLayerView(pip: pip)
                     .ignoresSafeArea()
             }
+            #endif
 
             if let renderer {
-                VideoView(renderer: renderer, config: renderConfig, suspended: pip.isActive || scenePhase == .background)
+                VideoView(renderer: renderer, config: renderConfig, suspended: videoSuspended)
                     .ignoresSafeArea()
-                    .opacity(pip.isActive ? 0 : 1)
+                    .opacity(pictureAway ? 0 : 1)
             }
 
-            if isLive, !pip.isActive, camera.guides || camera.waveform {
+            if isLive, !pictureAway, camera.guides || camera.waveform {
                 CameraOverlay(tools: camera, picture: pictureRect)
                     .ignoresSafeArea()
             }
@@ -75,15 +107,24 @@ struct ContentView: View {
             }
 
             StatusBadges(recordingSince: recordingSince, frozen: frozen, zoom: zoom, gameMode: settings.gameMode,
-                         external: external.isConnected, stats: settings.showStats ? stats : nil)
+                         external: externalConnected, stats: settings.showStats ? stats : nil)
 
             if controlsVisible || settings.keepControlsVisible {
+                #if os(iOS)
                 ControlsBar(capture: capture, settings: settings, audioLevel: audio.level,
                             isRecording: recorder != nil, isFrozen: frozen, pip: pip,
                             onSnapshot: snapshot, onRecord: toggleRecording,
                             onFreeze: toggleFreeze, onPictureInPicture: togglePictureInPicture,
                             onSettings: { showSettings = true })
                     .transition(.opacity)
+                #else
+                ControlsBar(capture: capture, settings: settings, audioLevel: audio.level,
+                            isRecording: recorder != nil, isFrozen: frozen, isFloating: floating,
+                            onSnapshot: snapshot, onRecord: toggleRecording,
+                            onFreeze: toggleFreeze, onFloat: toggleFloat,
+                            onSettings: { openSettings() })
+                    .transition(.opacity)
+                #endif
             }
 
             if let toast {
@@ -96,9 +137,11 @@ struct ContentView: View {
                     .transition(.opacity)
             }
 
+            #if os(iOS)
             if !showSettings {
                 KeyboardShortcuts(actions: shortcutActions)
             }
+            #endif
         }
         .background {
             // Measured full-screen, like the video, so pan limits match what the renderer draws.
@@ -109,6 +152,7 @@ struct ContentView: View {
             }
             .ignoresSafeArea()
         }
+        #if os(iOS)
         .background { ExternalDisplayAccessory().frame(width: 0, height: 0) }
         .contentShape(Rectangle())
         // Only listen for double-taps while zoomed, so a single tap isn't held back waiting for a second one.
@@ -120,6 +164,18 @@ struct ContentView: View {
                          upscaleSupported: renderer?.upscaleSupported ?? false,
                          maxLuminance: maxLuminance)
         }
+        #else
+        .background {
+            WindowControl(aspect: windowAspect, floating: floating, chromeVisible: chromeVisible)
+                .frame(width: 0, height: 0)
+        }
+        .contentShape(Rectangle())
+        .gesture(TapGesture(count: 2).onEnded { doubleClick() })
+        .onTapGesture { showControls() }
+        .gesture(magnify().simultaneously(with: drag()))
+        .onContinuousHover { hovered($0) }
+        .focusedSceneValue(\.monitor, menuContext)
+        #endif
         .paywall($paywall)
         .task {
             await store.start()
@@ -131,12 +187,15 @@ struct ContentView: View {
         .task(id: settings.showStats) { await pollStats() }
         .task { await watchSignal() }
         .onAppear {
+            #if os(iOS)
             external.frames = capture.frames
+            #endif
             renderer?.onLUTFailure = { name in settings.lutFailure = name }
         }
         .onChange(of: settings.lutFailure) {
             if let name = settings.lutFailure { show(LUTStore.failureMessage(for: name)) }
         }
+        #if os(iOS)
         .onChange(of: renderConfig, initial: true) { external.config = renderConfig }
         .onChange(of: isLive, initial: true) { external.isLive = isLive }
         .onChange(of: store.isPro, initial: true) {
@@ -154,6 +213,14 @@ struct ContentView: View {
             // Closing the floating window while Lumen is out of sight leaves nothing on screen to play for.
             if !pip.isActive, scenePhase == .background { audio.stop() }
         }
+        #else
+        .onChange(of: store.isPro) {
+            if !store.isPro {
+                floating = false
+                if recorder != nil { stopRecording() }
+            }
+        }
+        #endif
         .onChange(of: settings.audioEnabled) { Task { await syncAudio() } }
         .onChange(of: settings.volume) { audio.volume = settings.volume }
         .onChange(of: wantsUpscale, initial: true) { capture.prefersRGB = wantsUpscale }
@@ -171,6 +238,7 @@ struct ContentView: View {
             // A movie track can't change size, so a new format ends the recording and saves it.
             if recorder != nil { stopRecording() }
         }
+        #if os(iOS)
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 // Coming back to Lumen brings the picture home from its floating window. Notification Center,
@@ -184,6 +252,13 @@ struct ContentView: View {
                 if !pip.isActive { audio.stop() }
             }
         }
+        #else
+        // Another card brings its own audio device.
+        .onChange(of: capture.source) {
+            audio.stop()
+            Task { await syncAudio() }
+        }
+        #endif
         .animation(.easeInOut(duration: 0.2), value: controlsVisible)
         .animation(.easeInOut(duration: 0.2), value: toast)
         .animation(.easeOut(duration: 0.25), value: flash)
@@ -203,9 +278,14 @@ struct ContentView: View {
 
     private var camera: CameraTools { settings.camera.allowed(isPro: store.isPro) }
 
-    private var maxLuminance: Float {
-        let screen = (UIApplication.shared.connectedScenes.first { $0.session.role == .windowApplication } as? UIWindowScene)?.screen
-        return Float(max(1, screen?.potentialEDRHeadroom ?? 1))
+    private var maxLuminance: Float { Screen.maxLuminance }
+
+    private var externalConnected: Bool {
+        #if os(iOS)
+        external.isConnected
+        #else
+        false
+        #endif
     }
 
     private var pictureRect: CGRect {
@@ -276,7 +356,13 @@ struct ContentView: View {
         hideTask?.cancel()
         hideTask = Task {
             try? await Task.sleep(for: .seconds(4))
-            if !Task.isCancelled, !showSettings { controlsVisible = false }
+            if !Task.isCancelled, !showSettings, !pointerOnControls {
+                controlsVisible = false
+                #if os(macOS)
+                // Like a video player, the pointer goes too until it moves again.
+                if pointerInside { NSCursor.setHiddenUntilMouseMoves(true) }
+                #endif
+            }
         }
     }
 
@@ -295,6 +381,7 @@ struct ContentView: View {
         return false
     }
 
+    #if os(iOS)
     private func togglePictureInPicture() {
         if pip.isActive {
             pip.stop()
@@ -304,6 +391,60 @@ struct ContentView: View {
             pip.start()
         }
     }
+    #else
+    /// The Mac's stand-in for Picture in Picture: the window stays above every other app's.
+    private func toggleFloat() {
+        guard floating || unlocked(.pictureInPicture) else { return }
+        floating.toggle()
+        show(floating ? "Floating on top" : "Float on Top off")
+    }
+
+    private func togglePictureInPicture() {
+        toggleFloat()
+    }
+
+    private func showControls() {
+        if !controlsVisible { controlsVisible = true }
+        scheduleHide()
+    }
+
+    /// Moving the pointer over the picture brings the controls back; they stay while it rests on them.
+    private func hovered(_ phase: HoverPhase) {
+        switch phase {
+        case .active(let point):
+            pointerInside = true
+            pointerOnControls = point.y < 110 || point.y > screenSize.height - 90
+            showControls()
+        case .ended:
+            pointerInside = false
+            pointerOnControls = false
+            scheduleHide()
+        }
+    }
+
+    private func doubleClick() {
+        if zoom > 1 {
+            resetZoom()
+        } else {
+            NSApp.keyWindow?.toggleFullScreen(nil)
+        }
+    }
+
+    /// The shape the window keeps while resized: the picture's, after any aspect override or de-squeeze.
+    private var windowAspect: CGSize {
+        guard sourceSize.width > 0, sourceSize.height > 0 else { return CGSize(width: 16, height: 9) }
+        let framing = renderConfig.framing
+        if let ratio = framing.aspect { return CGSize(width: ratio, height: 1) }
+        return CGSize(width: sourceSize.width * framing.desqueeze, height: sourceSize.height)
+    }
+
+    private var chromeVisible: Bool { controlsVisible || settings.keepControlsVisible || !isLive }
+
+    private var menuContext: MonitorContext {
+        MonitorContext(isLive: isLive, isRecording: recorder != nil, isFrozen: frozen, isFloating: floating,
+                       actions: shortcutActions, showPaywall: { paywall = $0 })
+    }
+    #endif
 
     private func toggleFreeze() {
         guard isLive else { return }
@@ -321,9 +462,13 @@ struct ContentView: View {
         Task {
             do {
                 try await Snapshot.save(buffer)
-                show("Screenshot saved to Photos")
+                show("Screenshot saved to \(Snapshot.destination)")
             } catch Snapshot.Failure.denied {
+                #if os(iOS)
                 show("Allow Photos access in Settings to save screenshots")
+                #else
+                show("Lumen couldn't save to the Pictures folder")
+                #endif
             } catch {
                 show("No picture to save")
             }
@@ -355,6 +500,7 @@ struct ContentView: View {
         audio.setSink(nil)
         recorder = nil
         recordingSince = nil
+        #if os(iOS)
         // Leaving the app stops the recording; ask for time to finish writing and saving before iOS suspends it.
         let background = UIApplication.shared.beginBackgroundTask(withName: "Save recording")
         Task {
@@ -371,6 +517,18 @@ struct ContentView: View {
                 show("The recording couldn't be saved")
             }
         }
+        #else
+        Task {
+            do {
+                try Recorder.saveToMovies(try await r.finish())
+                show("Recording saved to Movies")
+            } catch Recorder.Failure.denied {
+                show("Lumen couldn't save to the Movies folder")
+            } catch {
+                show("The recording couldn't be saved")
+            }
+        }
+        #endif
     }
 
     // MARK: Audio and stats
@@ -380,7 +538,7 @@ struct ContentView: View {
         if wanted {
             audio.volume = settings.volume
             audio.delay = effectiveAudioDelay
-            await audio.start()
+            await audio.start(for: capture.source)
         } else {
             audio.stop()
         }
@@ -422,6 +580,8 @@ struct ContentView: View {
                 print(String(format: "LUMENSTATS %@ in %.0f out %.0f dropped %llu delay %.1f lumen %.2f",
                              capture.activeMode?.label ?? "-", stats.inputFPS, stats.outputFPS, stats.dropped,
                              stats.latencyMS ?? -1, stats.appLatencyMS ?? -1))
+                // Redirected to a file, stdout is block-buffered; flush so a test can read the lines as they come.
+                fflush(stdout)
             }
             #endif
             previous = now
@@ -449,7 +609,15 @@ struct ContentView: View {
             pictureInPicture: togglePictureInPicture,
             brighter: { settings.luminance = min(settings.luminance + 0.05, maxLuminance) },
             dimmer: { settings.luminance = max(settings.luminance - 0.05, 0.05) },
-            settings: { showSettings = true })
+            settings: openSettingsWindow)
+    }
+
+    private func openSettingsWindow() {
+        #if os(iOS)
+        showSettings = true
+        #else
+        openSettings()
+        #endif
     }
 
     // MARK: Launch options
@@ -497,6 +665,7 @@ struct ContentView: View {
                 }
                 settings.camera.lut = settings.camera.lutName != nil
             case "pip":
+                #if os(iOS)
                 Task {
                     var waited = 0
                     while !(isLive && pip.isPossible && scenePhase == .active), waited < 100 {
@@ -505,11 +674,14 @@ struct ContentView: View {
                     }
                     togglePictureInPicture()
                 }
+                #else
+                floating = true
+                #endif
             default: break
             }
         }
-        if defaults.bool(forKey: "LumenShowSettings") { showSettings = true }
-        #if DEBUG
+        if defaults.bool(forKey: "LumenShowSettings") { openSettingsWindow() }
+        #if DEBUG && os(iOS)
         if defaults.bool(forKey: "LumenLandscape") {
             let scene = UIApplication.shared.connectedScenes.first { $0.session.role == .windowApplication } as? UIWindowScene
             scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
@@ -579,11 +751,18 @@ struct StatusBadges: View {
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.top, 84)
+            .padding(.top, Self.topInset)
             Spacer()
         }
         .allowsHitTesting(false)
     }
+
+    #if os(macOS)
+    /// Below the controls, which sit lower on the Mac to clear the window buttons.
+    private static let topInset: CGFloat = 106
+    #else
+    private static let topInset: CGFloat = 84
+    #endif
 
     private func badge<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         HStack(spacing: 6) { content() }

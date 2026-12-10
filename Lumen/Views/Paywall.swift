@@ -18,6 +18,9 @@ extension View {
                             }
                         }
                 }
+                #if os(macOS)
+                .frame(minWidth: 440, idealWidth: 480, minHeight: 540, idealHeight: 600)
+                #endif
             }
     }
 
@@ -80,8 +83,8 @@ struct PaywallView: View {
     @Environment(\.purchase) private var purchase
 
     private var lines: [ProFeature] {
-        guard let feature else { return ProFeature.allCases }
-        return [feature] + ProFeature.allCases.filter { $0 != feature }
+        guard let feature else { return ProFeature.available }
+        return [feature] + ProFeature.available.filter { $0 != feature }
     }
 
     var body: some View {
@@ -91,9 +94,7 @@ struct PaywallView: View {
                     Image(systemName: store.isPro ? "checkmark.seal.fill" : "sparkles.tv")
                         .font(.system(size: 44, weight: .light))
                         .foregroundStyle(.tint)
-                    Text(store.isPro
-                         ? "Unlocked. Thank you for supporting Lumen."
-                         : "One purchase, on every iPad signed in to your Apple Account.")
+                    Text(store.isPro ? "Unlocked. Thank you for supporting Lumen." : Self.reach)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
@@ -101,7 +102,7 @@ struct PaywallView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(lines) { line in
                         Label {
-                            Text(line.rawValue)
+                            Text(line.title)
                                 .foregroundStyle(line == feature ? .primary : .secondary)
                         } icon: {
                             Image(systemName: "checkmark").foregroundStyle(.tint)
@@ -130,9 +131,17 @@ struct PaywallView: View {
             }
         }
         .navigationTitle("Lumen Pro")
+        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        #endif
         .task { await store.loadProduct() }
     }
+
+    #if os(macOS)
+    private static let reach = "One purchase, on every Mac and iPad signed in to your Apple Account."
+    #else
+    private static let reach = "One purchase, on every iPad signed in to your Apple Account."
+    #endif
 
     @ViewBuilder private var actions: some View {
         VStack(spacing: 12) {

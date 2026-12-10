@@ -68,7 +68,7 @@ struct SettingsView: View {
                     Toggle("Upscale to screen resolution", isOn: $settings.look.upscale)
                         .disabled(!upscaleSupported || settings.gameMode)
                     if !upscaleSupported {
-                        Text("Upscaling needs an iPad with MetalFX support.")
+                        Text("Upscaling needs \(Self.deviceArticle) with MetalFX support.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     Toggle("Mirror", isOn: $settings.flipHorizontal)
@@ -83,8 +83,8 @@ struct SettingsView: View {
                     Text("Brightness")
                 } footer: {
                     Text(maxLuminance > 1
-                         ? "Below 100% dims past the iPad's lowest setting. Above it uses the screen's HDR headroom."
-                         : "Below 100% dims past the iPad's lowest setting.")
+                         ? "Below 100% dims past the \(Self.screenName)'s lowest setting. Above it uses the screen's HDR headroom."
+                         : "Below 100% dims past the \(Self.screenName)'s lowest setting.")
                 }
 
                 Section("Picture") {
@@ -150,7 +150,21 @@ struct SettingsView: View {
                 }
 
                 Section("Source") {
+                    #if os(macOS)
+                    if capture.sources.isEmpty {
+                        LabeledContent("Device", value: capture.deviceName ?? "None")
+                    } else {
+                        Picker("Device", selection: Binding(
+                            get: { capture.source },
+                            set: { if let source = $0 { capture.select(source) } }
+                        )) {
+                            if capture.source == nil { Text("None").tag(CaptureSource?.none) }
+                            ForEach(capture.sources) { Text($0.name).tag(Optional($0)) }
+                        }
+                    }
+                    #else
                     LabeledContent("Device", value: capture.deviceName ?? "None")
+                    #endif
                     if !capture.modes.isEmpty {
                         Picker("Format", selection: Binding(
                             get: { capture.activeMode },
@@ -159,9 +173,11 @@ struct SettingsView: View {
                             ForEach(capture.modes) { Text($0.label).tag(Optional($0)) }
                         }
                     }
+                    #if os(iOS)
                     if capture.status == .running {
                         LabeledContent("Split View and Stage Manager", value: capture.multitaskingEnabled ? "On" : "Off")
                     }
+                    #endif
                     Toggle("Test pattern", isOn: Binding(get: { capture.demoEnabled }, set: { capture.demoEnabled = $0 }))
                 }
 
@@ -173,20 +189,25 @@ struct SettingsView: View {
                     shortcutRow("Cycle scaling", "Z")
                     shortcutRow("Show stats", "I")
                     shortcutRow("Reset zoom", "0")
-                    shortcutRow("Picture in Picture", "P")
+                    shortcutRow(Self.floatName, "P")
                     shortcutRow("Brightness", "↑ ↓")
                     shortcutRow("Settings", "⌘ ,")
                 } header: {
                     Text("Keyboard")
                 } footer: {
-                    Text("Pinch to zoom, drag to move around, double-tap to reset.")
+                    Text(Self.gestures)
                 }
             }
             .navigationTitle("Lumen")
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
+            #else
+            .formStyle(.grouped)
+            .frame(minWidth: 460, idealWidth: 520, minHeight: 480, idealHeight: 720)
+            #endif
             .paywall($paywall)
             .alert("Save Look", isPresented: $naming) {
                 TextField("Name", text: $newLookName)
@@ -305,7 +326,7 @@ struct SettingsView: View {
             }
         } footer: {
             if !store.isPro {
-                Text("Adds retro effects, every look, camera tools, recording, Picture in Picture and external displays.")
+                Text(Self.proSummary)
             }
         }
     }
@@ -313,8 +334,17 @@ struct SettingsView: View {
     private var looksSection: some View {
         Section {
             ForEach(SavedLook.builtIn) { lookRow($0) }
-            ForEach(settings.savedLooks) { lookRow($0) }
-                .onDelete { settings.deleteLooks(at: $0) }
+            ForEach(settings.savedLooks) { saved in
+                lookRow(saved)
+                    #if os(macOS)
+                    .contextMenu {
+                        Button("Delete", role: .destructive) {
+                            if let i = settings.savedLooks.firstIndex(of: saved) { settings.deleteLooks(at: [i]) }
+                        }
+                    }
+                    #endif
+            }
+            .onDelete { settings.deleteLooks(at: $0) }
             Button("Save Current Look…") {
                 newLookName = ""
                 naming = true
@@ -323,7 +353,7 @@ struct SettingsView: View {
         } header: {
             Text("Looks")
         } footer: {
-            Text("Swipe left on a look you saved to delete it.")
+            Text(Self.deleteHint)
         }
     }
 
@@ -338,7 +368,13 @@ struct SettingsView: View {
                     Image(systemName: "checkmark").foregroundStyle(.tint)
                 }
             }
+            #if os(macOS)
+            .contentShape(Rectangle())
+            #endif
         }
+        #if os(macOS)
+        .buttonStyle(.plain)
+        #endif
         if let feature = saved.proFeature {
             row.proGated(feature)
         } else {
@@ -351,6 +387,22 @@ struct SettingsView: View {
             Text(keys).font(.callout.monospaced()).foregroundStyle(.secondary)
         }
     }
+
+    #if os(macOS)
+    private static let deviceArticle = "a Mac"
+    private static let screenName = "display"
+    private static let floatName = "Float on Top"
+    private static let gestures = "Pinch on the trackpad to zoom, drag to move around. Double-click to reset the zoom, or to go full screen."
+    private static let deleteHint = "Control-click a look you saved to delete it."
+    private static let proSummary = "Adds retro effects, every look, camera tools, recording and Float on Top."
+    #else
+    private static let deviceArticle = "an iPad"
+    private static let screenName = "iPad"
+    private static let floatName = "Picture in Picture"
+    private static let gestures = "Pinch to zoom, drag to move around, double-tap to reset."
+    private static let deleteHint = "Swipe left on a look you saved to delete it."
+    private static let proSummary = "Adds retro effects, every look, camera tools, recording, Picture in Picture and external displays."
+    #endif
 
     private func luminanceText(_ v: Float) -> String {
         v > 1.01 ? String(format: "HDR %.1f×", v) : "\(Int((v * 100).rounded()))%"
