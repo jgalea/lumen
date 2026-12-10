@@ -1,12 +1,9 @@
 import AVFoundation
 import Observation
 import os
-#if os(macOS)
-import CoreAudio
-#endif
 
 /// Routes the capture card's USB audio input straight to the speakers, with an optional delay to match the picture.
-/// A tap on the input feeds the level meter and, while recording, the recorder.
+/// Each buffer of input also feeds the level meter and, while recording, the recorder.
 /// On the Mac the input is the card's own audio device, found from its video device, and the output is the default one.
 @Observable
 @MainActor
@@ -57,6 +54,9 @@ final class AudioPassthrough {
     /// Bumped by every start and stop, so a start still waiting for permission gives way to a later call.
     @ObservationIgnored private var request = 0
     @ObservationIgnored private let sink = OSAllocatedUnfairLock<Sink?>(initialState: nil)
+    #if os(macOS)
+    @ObservationIgnored private var card: CardAudio?
+    #endif
 
     init() {
         engine.attach(delayNode)
@@ -122,33 +122,37 @@ final class AudioPassthrough {
         }
         guard let usb = session.availableInputs?.first(where: { $0.portType == .usbAudio }) else { return }
         try? session.setPreferredInput(usb)
-        #else
-        // Without the card's own audio device nothing plays: the Mac's microphone would only feed back.
-        guard let source, let card = Self.audioDevice(for: source), useInput(card) else { return }
-        #endif
-
         let input = engine.inputNode
-        #if os(macOS)
-        // After a device switch the node's output still has the old device's format; the device's own format is current.
-        let format = input.inputFormat(forBus: 0)
-        #else
         let format = input.outputFormat(forBus: 0)
-        #endif
         guard format.sampleRate > 0 else { return }
         engine.connect(input, to: delayNode, format: format)
+        input.installTap(onBus: 0, bufferSize: 1024, format: format, block: delivery())
+        #else
+        // Without the card's own audio device nothing plays: the Mac's microphone would only feed back.
+        guard let source, let device = Self.audioDevice(for: source),
+              let card = CardAudio(device: device, deliver: delivery()) else { return }
+        let format = card.format
+        engine.attach(card.node)
+        engine.connect(card.node, to: delayNode, format: format)
+        #endif
+
         engine.connect(delayNode, to: engine.mainMixerNode, format: format)
         delayNode.lowPassCutoff = Float(format.sampleRate / 2)
         applyDelay()
         engine.mainMixerNode.outputVolume = volume
-        installTap(on: input, format: format)
         do {
             try engine.start()
+            #if os(macOS)
+            card.start()
+            self.card = card
+            #endif
             isRunning = true
             inputFormat = format
         } catch {
-            input.removeTap(onBus: 0)
-            engine.disconnectNodeOutput(input)
-            engine.disconnectNodeOutput(delayNode)
+            #if os(macOS)
+            engine.detach(card.node)
+            #endif
+            disconnect()
         }
     }
 
@@ -159,10 +163,11 @@ final class AudioPassthrough {
     private func stop(deactivating: Bool) {
         request += 1
         guard isRunning else { return }
-        engine.inputNode.removeTap(onBus: 0)
+        #if os(macOS)
+        card?.stop()
+        #endif
         engine.stop()
-        engine.disconnectNodeOutput(engine.inputNode)
-        engine.disconnectNodeOutput(delayNode)
+        disconnect()
         isRunning = false
         inputFormat = nil
         level = 0
@@ -171,42 +176,30 @@ final class AudioPassthrough {
         #endif
     }
 
+    private func disconnect() {
+        #if os(iOS)
+        engine.inputNode.removeTap(onBus: 0)
+        engine.disconnectNodeOutput(engine.inputNode)
+        #else
+        // The engine's input is never touched on the Mac, so it never opens the default microphone.
+        if let card { engine.detach(card.node) }
+        card = nil
+        #endif
+        engine.disconnectNodeOutput(delayNode)
+    }
+
     private func applyDelay() {
         delayNode.delayTime = TimeInterval(max(0, delay)) / 1000
         delayNode.bypass = delay < 1
     }
 
     #if os(macOS)
-    /// Points the engine's input at one device and keeps its I/O buffer short, for the least delay.
-    private func useInput(_ device: AudioDeviceID) -> Bool {
-        guard let unit = engine.inputNode.audioUnit else { return false }
-        var id = device
-        let set = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
-                                       &id, UInt32(MemoryLayout<AudioDeviceID>.size))
-        guard set == noErr else { return false }
-        var frames: UInt32 = 256
-        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyBufferFrameSize,
-                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        AudioObjectSetPropertyData(device, &address, 0, nil, UInt32(MemoryLayout<UInt32>.size), &frames)
-        return true
-    }
-
     /// The audio input that belongs to the same USB device as the card's video, matched on its USB IDs or its name.
-    nonisolated static func audioDevice(for source: CaptureSource) -> AudioDeviceID? {
+    nonisolated static func audioDevice(for source: CaptureSource) -> AVCaptureDevice? {
         let inputs = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified).devices
         let usb = usbIDs(inModelID: source.modelID)
-        let match = usb.flatMap { ids in inputs.first { $0.modelID.uppercased().hasSuffix(ids) } }
+        return usb.flatMap { ids in inputs.first { $0.modelID.uppercased().hasSuffix(ids) } }
             ?? inputs.first { $0.localizedName == source.name }
-        guard let match else { return nil }
-        var uid = match.uniqueID as CFString
-        var device = AudioDeviceID(kAudioObjectUnknown)
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslateUIDToDevice,
-                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        let status = withUnsafeMutablePointer(to: &uid) {
-            AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, UInt32(MemoryLayout<CFString>.size), $0, &size, &device)
-        }
-        return status == noErr && device != kAudioObjectUnknown ? device : nil
     }
 
     /// A UVC camera's model ID carries its USB vendor and product in decimal ("UVC Camera VendorID_1452 ProductID_4372");
@@ -221,10 +214,11 @@ final class AudioPassthrough {
     }
     #endif
 
-    private func installTap(on input: AVAudioInputNode, format: AVAudioFormat) {
+    /// Hands each buffer of input to the recorder and the level meter, off the main thread.
+    private func delivery() -> Sink {
         let sink = self.sink
         let meter = OSAllocatedUnfairLock(initialState: (peak: Float(0), last: CFAbsoluteTime(0)))
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, time in
+        return { [weak self] buffer, time in
             sink.withLock { $0 }?(buffer, time)
 
             var peak: Float = 0
