@@ -2,11 +2,13 @@ import AppKit
 import SwiftUI
 
 /// Shapes the window around the picture: it keeps the picture's aspect while resized, floats above other apps
-/// on request, and hides its close, minimise and zoom buttons along with the controls.
+/// on request, and hides its close, minimise and zoom buttons along with the controls. Dragging the picture
+/// moves the window, except while zoomed in, when the drag pans.
 struct WindowControl: NSViewRepresentable {
     let aspect: CGSize
     let floating: Bool
     let chromeVisible: Bool
+    let zoomed: Bool
 
     func makeNSView(context: Context) -> Probe { Probe() }
 
@@ -28,7 +30,7 @@ struct WindowControl: NSViewRepresentable {
 
         func apply() {
             guard let window, let wanted else { return }
-            window.isMovableByWindowBackground = true
+            window.isMovableByWindowBackground = !wanted.zoomed
             window.backgroundColor = .black
             window.level = wanted.floating ? .floating : .normal
             for kind: NSWindow.ButtonType in [.closeButton, .miniaturizeButton, .zoomButton] {

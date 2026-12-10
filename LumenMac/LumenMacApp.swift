@@ -17,6 +17,7 @@ struct LumenMacApp: App {
                 }
             }
             .environment(store)
+            .environmentObject(delegate)
             .preferredColorScheme(.dark)
             .frame(minWidth: 480, minHeight: 270)
         }
@@ -31,8 +32,14 @@ struct LumenMacApp: App {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
-    static let isTesting = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
+    nonisolated static let isTesting = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
+    /// Set while recording: ends the recording and saves it to Movies/Lumen.
+    var finishRecording: (() async -> Void)?
+    /// Lets quitting go ahead once the recording is saved. Tests swap it so they don't quit the test host.
+    var replyToTerminate: (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Unit tests run inside the app: keep it from taking focus or opening the camera.
@@ -41,5 +48,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         true
+    }
+
+    /// Cmd-Q, and closing the last window, end up here; a recording in progress is saved before Lumen quits.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let finishRecording else { return .terminateNow }
+        self.finishRecording = nil
+        Task {
+            await finishRecording()
+            replyToTerminate(true)
+        }
+        return .terminateLater
     }
 }

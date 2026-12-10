@@ -39,6 +39,7 @@ struct ContentView: View {
     @State private var floating = false
     @State private var pointerInside = false
     @Environment(\.openSettings) private var openSettings
+    @EnvironmentObject private var app: AppDelegate
     #endif
 
     /// The Mac app owns the settings and capture, so its Settings window and menus share them.
@@ -53,6 +54,8 @@ struct ContentView: View {
     }
 
     private var isLive: Bool { capture.status == .running || capture.status == .demo }
+
+    private var liveSource: CaptureSource? { capture.status == .running ? capture.source : nil }
 
     private var videoSuspended: Bool {
         #if DEBUG
@@ -166,7 +169,7 @@ struct ContentView: View {
         }
         #else
         .background {
-            WindowControl(aspect: windowAspect, floating: floating, chromeVisible: chromeVisible)
+            WindowControl(aspect: windowAspect, floating: floating, chromeVisible: chromeVisible, zoomed: zoom > 1)
                 .frame(width: 0, height: 0)
         }
         .contentShape(Rectangle())
@@ -181,7 +184,6 @@ struct ContentView: View {
             await store.start()
             applyLaunchOptions()
             await capture.start()
-            await syncAudio()
             scheduleHide()
         }
         .task(id: settings.showStats) { await pollStats() }
@@ -232,6 +234,10 @@ struct ContentView: View {
                 frozen = false
                 resetZoom()
             }
+        }
+        // The one trigger for the card's audio: a card coming or going, or another card with its own audio device.
+        .onChange(of: liveSource) {
+            audio.stop()
             Task { await syncAudio() }
         }
         .onChange(of: capture.activeMode) {
@@ -251,12 +257,6 @@ struct ContentView: View {
                 if recorder != nil { stopRecording() }
                 if !pip.isActive { audio.stop() }
             }
-        }
-        #else
-        // Another card brings its own audio device.
-        .onChange(of: capture.source) {
-            audio.stop()
-            Task { await syncAudio() }
         }
         #endif
         .animation(.easeInOut(duration: 0.2), value: controlsVisible)
@@ -492,6 +492,14 @@ struct ContentView: View {
         if r.recordsAudio { audio.setSink { r.appendAudio($0, time: $1) } }
         recorder = r
         recordingSince = Date()
+        #if os(macOS)
+        // Quitting, or closing the window, which quits, waits for this to save the recording.
+        app.finishRecording = { [capture, audio] in
+            capture.frames.setSink(nil)
+            audio.setSink(nil)
+            await save(r)
+        }
+        #endif
     }
 
     private func stopRecording() {
@@ -518,18 +526,23 @@ struct ContentView: View {
             }
         }
         #else
-        Task {
-            do {
-                try Recorder.saveToMovies(try await r.finish())
-                show("Recording saved to Movies")
-            } catch Recorder.Failure.denied {
-                show("Lumen couldn't save to the Movies folder")
-            } catch {
-                show("The recording couldn't be saved")
-            }
-        }
+        app.finishRecording = nil
+        Task { await save(r) }
         #endif
     }
+
+    #if os(macOS)
+    private func save(_ r: Recorder) async {
+        do {
+            try Recorder.saveToMovies(try await r.finish())
+            show("Recording saved to Movies")
+        } catch Recorder.Failure.denied {
+            show("Lumen couldn't save to the Movies folder")
+        } catch {
+            show("The recording couldn't be saved")
+        }
+    }
+    #endif
 
     // MARK: Audio and stats
 

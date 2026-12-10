@@ -16,14 +16,22 @@ final class Store {
     private(set) var message: String?
 
     @ObservationIgnored private let forcePro: Bool
+    @ObservationIgnored private let listsPro: @Sendable () async -> Bool
+    /// A verified purchase seen while Lumen runs. On the Mac the entitlement list can lag behind it, and a refresh
+    /// in that gap mustn't take Pro away again; a refund or revocation still does.
+    @ObservationIgnored private var purchased = false
     @ObservationIgnored private var updates: Task<Void, Never>?
 
-    init(forcePro: Bool = Store.launchForcesPro) {
+    init(forcePro: Bool = Store.launchForcesPro, listsPro: @escaping @Sendable () async -> Bool = Store.entitlementsGrantPro) {
         self.forcePro = forcePro
+        self.listsPro = listsPro
         isPro = forcePro
         updates = Task { [weak self] in
             for await result in Transaction.updates {
-                if case .verified(let transaction) = result { await transaction.finish() }
+                if case .verified(let transaction) = result {
+                    await transaction.finish()
+                    await self?.note(transaction)
+                }
                 await self?.refreshEntitlements()
             }
         }
@@ -52,12 +60,22 @@ final class Store {
         Task { await loadProduct() }
     }
 
+    nonisolated static func entitlementsGrantPro() async -> Bool {
+        await Transaction.currentEntitlements.contains(where: grantsPro)
+    }
+
     func refreshEntitlements() async {
-        var owned = false
-        for await result in Transaction.currentEntitlements where Self.grantsPro(result) {
-            owned = true
+        var owned = await listsPro()
+        if !owned, purchased {
+            if case .verified(let latest)? = await Transaction.latest(for: Self.proID) { note(latest) }
+            owned = purchased
         }
         isPro = forcePro || owned
+    }
+
+    private func note(_ transaction: Transaction) {
+        guard transaction.productID == Self.proID else { return }
+        purchased = transaction.revocationDate == nil
     }
 
     func loadProduct() async {
@@ -82,6 +100,7 @@ final class Store {
                 }
                 // On the Mac the entitlement list can lag a moment behind a purchase; a verified one unlocks straight away.
                 if Self.grantsPro(result) {
+                    purchased = true
                     isPro = true
                 } else {
                     await refreshEntitlements()
