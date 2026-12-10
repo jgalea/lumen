@@ -160,6 +160,30 @@ final class CubeLUTTests: XCTestCase {
         XCTAssertThrowsError(try store.load(name))
     }
 
+    func testAFileReplacedUnderTheSameNameIsANewVersion() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "LUTStoreTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LUTStore(directory: root.appending(path: "LUTs"))
+        let incoming = root.appending(path: "incoming")
+        try FileManager.default.createDirectory(at: incoming, withIntermediateDirectories: true)
+        let source = incoming.appending(path: "Show.cube")
+
+        try cube(size: 2).write(to: source, atomically: true, encoding: .utf8)
+        let name = try store.install(from: source)
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000_000)], ofItemAtPath: store.url(for: name).path)
+        let first = store.version(of: name)
+        XCTAssertEqual(store.version(of: name), first)
+        XCTAssertNotNil(first.modified)
+
+        store.remove(name)
+        XCTAssertNil(store.version(of: name).modified)
+        try cube(size: 3).write(to: source, atomically: true, encoding: .utf8)
+        XCTAssertEqual(try store.install(from: source), name, "the name is free again after Remove")
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 2_000_000)], ofItemAtPath: store.url(for: name).path)
+        XCTAssertNotEqual(store.version(of: name), first)
+        XCTAssertEqual(store.version(of: name).name, first.name)
+    }
+
     func testStoreRefusesFilesThatDontParse() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "LUTStoreTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }

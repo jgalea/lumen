@@ -66,6 +66,7 @@ struct WaveformParams {
 /// Values the render loop reads each frame, copied from DisplaySettings on the main thread.
 struct RenderConfig: Equatable {
     var look = Look()
+    var camera = CameraTools()
     var luminance: Float = 1
     var flipHorizontal = false
     var flipVertical = false
@@ -75,7 +76,7 @@ struct RenderConfig: Equatable {
     var frozen = false
 
     var framing: Framing {
-        Framing(aspect: look.aspect.ratio, desqueeze: look.camera.desqueeze.factor, crop: CGFloat(look.crop), zoom: zoom, pan: pan)
+        Framing(aspect: look.aspect.ratio, desqueeze: camera.desqueeze.factor, crop: CGFloat(look.crop), zoom: zoom, pan: pan)
     }
 }
 
@@ -109,7 +110,11 @@ final class Renderer: NSObject, MTKViewDelegate {
     private let falseColorTable = FalseColor.shaderTable
     private let identityLUT: MTLTexture
     private var lut: LoadedLUT?
-    private var lutLoading: String?
+    private var lutLoading: LUTStore.Version?
+    /// A LUT that failed to load isn't tried again until it changes or is switched off and on.
+    private var lutFailed: LUTStore.Version?
+    /// Called on the main thread with the file name when the chosen LUT can't be read.
+    var onLUTFailure: ((String) -> Void)?
     private let linearSampler: MTLSamplerState
     private let nearestSampler: MTLSamplerState
     private var textureCache: CVMetalTextureCache?
@@ -286,7 +291,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             }
         }
 
-        if !config.look.camera.waveform {
+        if !config.camera.waveform {
             waveformGeneration = .max
         } else if let source = lastTexture, lastGeneration != waveformGeneration {
             waveformGeneration = lastGeneration
@@ -309,7 +314,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             falseColorTable.withUnsafeBytes { encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 1) }
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
 
-            if config.look.camera.waveform, view.bounds.width > 0 {
+            if config.camera.waveform, view.bounds.width > 0 {
                 let scale = view.drawableSize.width / view.bounds.width
                 let panel = WaveformLayout.panel(in: view.bounds.size)
                 encoder.setViewport(MTLViewport(originX: panel.minX * scale, originY: panel.minY * scale,
@@ -335,7 +340,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         let r = config.look.retro
         let lcd = config.look.lcd
         let composite = config.look.composite
-        let camera = config.look.camera
+        let camera = config.camera
         let uv = placement.uv
         var u = Uniforms(
             uvRect: SIMD4(Float(uv.minX), Float(uv.minY), Float(uv.width), Float(uv.height)),
@@ -358,7 +363,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             u.falseColor = 1
             u.falseColorCount = Float(falseColorTable.count)
         }
-        if camera.lut, let lut, lut.name == camera.lutName {
+        if camera.lut, let lut, lut.version.name == camera.lutName {
             u.lut = Float(lut.size)
             (u.lutMinR, u.lutMinG, u.lutMinB) = (lut.domainMin.x, lut.domainMin.y, lut.domainMin.z)
             (u.lutMaxR, u.lutMaxG, u.lutMaxB) = (lut.domainMax.x, lut.domainMax.y, lut.domainMax.z)
@@ -395,7 +400,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     // MARK: LUT
 
     private struct LoadedLUT {
-        let name: String
+        let version: LUTStore.Version
         let texture: MTLTexture
         let size: Int
         let domainMin: SIMD3<Float>
@@ -404,27 +409,38 @@ final class Renderer: NSObject, MTKViewDelegate {
 
     /// Reads and uploads the chosen LUT off the main thread; the picture shows without it until it's ready.
     private func loadLUTIfNeeded() {
-        let camera = config.look.camera
-        guard camera.lut, let name = camera.lutName, lut?.name != name, lutLoading != name else { return }
-        lutLoading = name
+        let camera = config.camera
+        let version = camera.lutName.map { LUTStore.shared.version(of: $0) }
+        // A different, removed or replaced file drops the old table, so a stale LUT is never drawn.
+        if lut?.version != version { lut = nil }
+        guard camera.lut, let version else {
+            lutLoading = nil
+            lutFailed = nil
+            return
+        }
+        guard lut == nil, lutLoading != version, lutFailed != version else { return }
+        lutLoading = version
         let device = device
         let log = log
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var loaded: LoadedLUT?
             do {
-                let cube = try LUTStore.shared.load(name)
+                let cube = try LUTStore.shared.load(version.name)
                 if let texture = Self.makeLUTTexture(cube, device: device) {
-                    loaded = LoadedLUT(name: name, texture: texture, size: cube.size, domainMin: cube.domainMin, domainMax: cube.domainMax)
+                    loaded = LoadedLUT(version: version, texture: texture, size: cube.size, domainMin: cube.domainMin, domainMax: cube.domainMax)
                 }
             } catch {
-                log.error("LUT \(name, privacy: .public) couldn't be loaded: \(error.localizedDescription, privacy: .public)")
+                log.error("LUT \(version.name, privacy: .public) couldn't be loaded: \(error.localizedDescription, privacy: .public)")
             }
             DispatchQueue.main.async {
-                guard let self, self.lutLoading == name else { return }
+                guard let self, self.lutLoading == version else { return }
                 self.lutLoading = nil
                 if let loaded {
                     self.lut = loaded
                     self.dirty = true
+                } else {
+                    self.lutFailed = version
+                    self.onLUTFailure?(version.name)
                 }
             }
         }

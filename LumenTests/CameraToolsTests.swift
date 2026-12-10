@@ -86,7 +86,7 @@ final class CameraToolsTests: XCTestCase {
         let stored = try JSONDecoder().decode(DisplaySettings.Stored.self, from: Data(old.utf8))
         XCTAssertEqual(stored.look.scaleMode, .fill)
         XCTAssertTrue(stored.look.retro.enabled)
-        XCTAssertEqual(stored.look.camera, CameraTools.defaults)
+        XCTAssertEqual(stored.camera, CameraTools.defaults)
     }
 
     func testPartialCameraToolsFillInDefaults() throws {
@@ -103,35 +103,80 @@ final class CameraToolsTests: XCTestCase {
     }
 
     func testUnknownValuesFallBackInsteadOfDroppingTheLook() throws {
-        let json = #"{"look":{"aspect":"r4x3","camera":{"peaking":true,"peakingColor":"magenta","frameLine":"r276","desqueeze":"x300"}}}"#
+        let json = #"{"look":{"aspect":"r4x3"},"camera":{"peaking":true,"peakingColor":"magenta","frameLine":"r276","desqueeze":"x300"}}"#
         let stored = try JSONDecoder().decode(DisplaySettings.Stored.self, from: Data(json.utf8))
         XCTAssertEqual(stored.look.aspect, .r4x3)
-        XCTAssertTrue(stored.look.camera.peaking)
-        XCTAssertEqual(stored.look.camera.peakingColor, .red)
-        XCTAssertEqual(stored.look.camera.frameLine, .r239)
-        XCTAssertEqual(stored.look.camera.desqueeze, .off)
+        XCTAssertTrue(stored.camera.peaking)
+        XCTAssertEqual(stored.camera.peakingColor, .red)
+        XCTAssertEqual(stored.camera.frameLine, .r239)
+        XCTAssertEqual(stored.camera.desqueeze, .off)
     }
 
     func testCameraToolsRoundTripThroughSettings() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "CameraToolsTests.\(UUID().uuidString)"))
         let s = DisplaySettings(defaults: defaults)
-        s.look.camera.peaking = true
-        s.look.camera.peakingColor = .yellow
-        s.look.camera.zebraLevel = 85
-        s.look.camera.waveform = true
-        s.look.camera.desqueeze = .x180
-        s.look.camera.lutName = "Rec709.cube"
-        s.look.camera.lut = true
+        s.camera.peaking = true
+        s.camera.peakingColor = .yellow
+        s.camera.zebraLevel = 85
+        s.camera.waveform = true
+        s.camera.desqueeze = .x180
+        s.camera.lutName = "Rec709.cube"
+        s.camera.lut = true
         let again = DisplaySettings(defaults: defaults)
-        XCTAssertEqual(again.look.camera, s.look.camera)
+        XCTAssertEqual(again.camera, s.camera)
     }
 
-    func testSavedLooksKeepTheirCameraTools() throws {
-        var look = Look()
-        look.camera.falseColor = true
-        look.camera.frameLine = .r185
-        let data = try JSONEncoder().encode(SavedLook(name: "Shoot", look: look))
-        XCTAssertEqual(try JSONDecoder().decode(SavedLook.self, from: data).look.camera, look.camera)
+    // MARK: Camera tools beside the look
+
+    func testCameraToolsSavedInsideTheLookMoveBesideIt() throws {
+        let old = #"{"look":{"aspect":"r4x3","camera":{"zebras":true,"lut":true,"lutName":"Rec709.cube"}}}"#
+        let stored = try JSONDecoder().decode(DisplaySettings.Stored.self, from: Data(old.utf8))
+        XCTAssertEqual(stored.look.aspect, .r4x3)
+        XCTAssertTrue(stored.camera.zebras)
+        XCTAssertTrue(stored.camera.lut)
+        XCTAssertEqual(stored.camera.lutName, "Rec709.cube")
+
+        let both = #"{"look":{"camera":{"zebras":true}},"camera":{"peaking":true}}"#
+        let newer = try JSONDecoder().decode(DisplaySettings.Stored.self, from: Data(both.utf8))
+        XCTAssertTrue(newer.camera.peaking, "the top-level tools win once they've been saved there")
+        XCTAssertFalse(newer.camera.zebras)
+    }
+
+    func testPickingALookKeepsTheCameraToolsAndItsCheckmark() throws {
+        let s = DisplaySettings(defaults: try XCTUnwrap(UserDefaults(suiteName: "CameraToolsTests.\(UUID().uuidString)")))
+        s.camera.peaking = true
+        s.camera.lutName = "Rec709.cube"
+        s.camera.lut = true
+        let tools = s.camera
+        let retro = try XCTUnwrap(SavedLook.builtIn.first { $0.name == "Retro TV" })
+        s.look = retro.look
+        XCTAssertEqual(s.camera, tools)
+        s.camera.zebras = true
+        XCTAssertEqual(s.look, retro.look, "a monitoring aid doesn't change which look is picked")
+    }
+
+    func testLooksSavedByEarlierBuildsLoadWithoutTheirCameraTools() throws {
+        let old = #"{"id":"00000000-0000-0000-0000-000000000099","name":"Shoot","look":{"aspect":"r4x3","camera":{"falseColor":true,"lut":true,"lutName":"Rec709.cube"}}}"#
+        let saved = try JSONDecoder().decode(SavedLook.self, from: Data(old.utf8))
+        XCTAssertEqual(saved.name, "Shoot")
+        XCTAssertEqual(saved.look.aspect, .r4x3)
+        let again = try XCTUnwrap(String(data: JSONEncoder().encode(saved), encoding: .utf8))
+        XCTAssertFalse(again.contains("lutName"), "a saved look no longer points at a LUT file")
+    }
+
+    func testLUTFailureClearsWhenTheLUTChangesOrIsSwitchedOff() throws {
+        let s = DisplaySettings(defaults: try XCTUnwrap(UserDefaults(suiteName: "CameraToolsTests.\(UUID().uuidString)")))
+        s.camera.lutName = "Broken.cube"
+        s.camera.lut = true
+        s.lutFailure = "Broken.cube"
+        s.camera.zebras = true
+        XCTAssertEqual(s.lutFailure, "Broken.cube")
+        s.camera.lut = false
+        XCTAssertNil(s.lutFailure)
+        s.lutFailure = "Broken.cube"
+        s.camera.lut = true
+        s.camera.lutName = nil
+        XCTAssertNil(s.lutFailure)
     }
 
     func testCleanFeedDropsOverlaysButKeepsThePicture() {

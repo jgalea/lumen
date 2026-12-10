@@ -128,6 +128,17 @@ struct LUTStore {
         directory.appending(path: name, directoryHint: .notDirectory)
     }
 
+    /// One version of a stored file. A file replaced under the same name has a new modification date.
+    struct Version: Equatable {
+        let name: String
+        let modified: Date?
+    }
+
+    func version(of name: String) -> Version {
+        let modified = try? FileManager.default.attributesOfItem(atPath: url(for: name).path)[.modificationDate] as? Date
+        return Version(name: name, modified: modified)
+    }
+
     func load(_ name: String) throws -> CubeLUT {
         try CubeLUT(data: Data(contentsOf: url(for: name)))
     }
@@ -149,6 +160,10 @@ struct LUTStore {
         }
         try data.write(to: url(for: name), options: .atomic)
         return name
+    }
+
+    static func failureMessage(for name: String) -> String {
+        "The LUT \u{201C}\((name as NSString).deletingPathExtension)\u{201D} couldn't be loaded. Import it again."
     }
 
     func remove(_ name: String) {

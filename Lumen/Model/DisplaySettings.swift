@@ -122,7 +122,8 @@ enum AspectMode: String, CaseIterable, Codable, Identifiable {
     }
 }
 
-/// Everything that shapes the picture. Saved looks store exactly this.
+/// Everything that shapes the picture. Saved looks store exactly this. Camera tools are monitoring aids and live
+/// beside the look in DisplaySettings, so picking a look leaves them as they are.
 struct Look: Codable, Equatable {
     var scaleMode: ScaleMode = .fit
     var aspect: AspectMode = .source
@@ -136,7 +137,6 @@ struct Look: Codable, Equatable {
     var retro = RetroEffect.defaults
     var lcd = LCDEffect.defaults
     var composite = CompositeEffect.defaults
-    var camera = CameraTools.defaults
 
     init() {}
 
@@ -153,7 +153,6 @@ struct Look: Codable, Equatable {
         retro = (try? c.decodeIfPresent(RetroEffect.self, forKey: .retro)) ?? d.retro
         lcd = (try? c.decodeIfPresent(LCDEffect.self, forKey: .lcd)) ?? d.lcd
         composite = (try? c.decodeIfPresent(CompositeEffect.self, forKey: .composite)) ?? d.composite
-        camera = (try? c.decodeIfPresent(CameraTools.self, forKey: .camera)) ?? d.camera
     }
 }
 
@@ -205,10 +204,15 @@ struct SavedLook: Codable, Equatable, Identifiable {
     }()
 }
 
+private struct LegacyLook: Decodable {
+    var camera: CameraTools?
+}
+
 @Observable
 final class DisplaySettings {
     struct Stored: Codable {
         var look = Look()
+        var camera = CameraTools.defaults
         var luminance: Float = 1
         var flipHorizontal = false
         var flipVertical = false
@@ -231,6 +235,10 @@ final class DisplaySettings {
                 // The first release kept the look fields at the top level.
                 look = (try? Look(from: decoder)) ?? d.look
             }
+            // Earlier builds kept the camera tools inside the look.
+            camera = (try? c.decodeIfPresent(CameraTools.self, forKey: .camera))
+                ?? (try? c.decodeIfPresent(LegacyLook.self, forKey: .look))?.camera
+                ?? d.camera
             luminance = (try? c.decodeIfPresent(Float.self, forKey: .luminance)) ?? d.luminance
             flipHorizontal = (try? c.decodeIfPresent(Bool.self, forKey: .flipHorizontal)) ?? d.flipHorizontal
             flipVertical = (try? c.decodeIfPresent(Bool.self, forKey: .flipVertical)) ?? d.flipVertical
@@ -245,6 +253,14 @@ final class DisplaySettings {
     }
 
     var look: Look { didSet { save() } }
+    var camera: CameraTools {
+        didSet {
+            if camera.lutName != oldValue.lutName || !camera.lut { lutFailure = nil }
+            save()
+        }
+    }
+    /// Set when the chosen LUT can't be read, so the screen can say so. Not saved.
+    var lutFailure: String?
     /// Below 1 dims past the system minimum; above 1 pushes into the EDR range when the screen has headroom.
     var luminance: Float { didSet { save() } }
     var flipHorizontal: Bool { didSet { save() } }
@@ -266,6 +282,7 @@ final class DisplaySettings {
         self.defaults = defaults
         let s = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(Stored.self, from: $0) } ?? Stored()
         look = s.look
+        camera = s.camera
         luminance = s.luminance
         flipHorizontal = s.flipHorizontal
         flipVertical = s.flipVertical
@@ -299,6 +316,7 @@ final class DisplaySettings {
     private func save() {
         var s = Stored()
         s.look = look
+        s.camera = camera
         s.luminance = luminance
         s.flipHorizontal = flipHorizontal
         s.flipVertical = flipVertical

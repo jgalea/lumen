@@ -27,6 +27,7 @@ struct ContentView: View {
     @State private var barContent = BarDetector.full
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.displayScale) private var displayScale
     private let external = ExternalDisplay.shared
 
     init() {
@@ -53,8 +54,8 @@ struct ContentView: View {
                     .opacity(pip.isActive ? 0 : 1)
             }
 
-            if isLive, !pip.isActive, settings.look.camera.guides || settings.look.camera.waveform {
-                CameraOverlay(tools: settings.look.camera, picture: pictureRect)
+            if isLive, !pip.isActive, settings.camera.guides || settings.camera.waveform {
+                CameraOverlay(tools: settings.camera, picture: pictureRect)
                     .ignoresSafeArea()
             }
 
@@ -135,7 +136,13 @@ struct ContentView: View {
         }
         .task(id: settings.showStats) { await pollStats() }
         .task { await watchSignal() }
-        .onAppear { external.frames = capture.frames }
+        .onAppear {
+            external.frames = capture.frames
+            renderer?.onLUTFailure = { name in settings.lutFailure = name }
+        }
+        .onChange(of: settings.lutFailure) {
+            if let name = settings.lutFailure { show(LUTStore.failureMessage(for: name)) }
+        }
         .onChange(of: renderConfig, initial: true) { external.config = renderConfig }
         .onChange(of: isLive, initial: true) { external.isLive = isLive }
         .onChange(of: pip.isActive) {
@@ -185,7 +192,7 @@ struct ContentView: View {
     private var renderConfig: RenderConfig {
         var look = settings.look
         look.upscale = wantsUpscale
-        return RenderConfig(look: look, luminance: min(settings.luminance, maxLuminance),
+        return RenderConfig(look: look, camera: settings.camera, luminance: min(settings.luminance, maxLuminance),
                      flipHorizontal: settings.flipHorizontal, flipVertical: settings.flipVertical,
                      zoom: zoom, pan: pan, frozen: frozen)
     }
@@ -198,7 +205,7 @@ struct ContentView: View {
     private var pictureRect: CGRect {
         var framing = renderConfig.framing
         framing.content = barContent
-        return Placement.pictureRect(source: sourceSize, container: screenSize, mode: settings.look.scaleMode, framing: framing)
+        return Placement.pictureRect(source: sourceSize, container: screenSize, scale: displayScale, mode: settings.look.scaleMode, framing: framing)
     }
 
     private var sourceSize: CGSize {
@@ -237,7 +244,8 @@ struct ContentView: View {
     }
 
     private func clamp(_ p: CGPoint) -> CGPoint {
-        let size = screenSize
+        // In drawable pixels, like the renderer, so Pixel Perfect limits match what's drawn.
+        let size = CGSize(width: screenSize.width * displayScale, height: screenSize.height * displayScale)
         var framing = renderConfig.framing
         framing.content = capture.frames.bars.content
         framing.zoom = 1
@@ -428,7 +436,7 @@ struct ContentView: View {
         let presets = (defaults.string(forKey: "LumenPreset") ?? "").split(separator: ",").map(String.init)
         for preset in presets {
             switch preset {
-            case "neutral": settings.look = Look(); settings.luminance = 1; settings.flipHorizontal = false; settings.flipVertical = false; settings.showStats = false; settings.gameMode = false
+            case "neutral": settings.look = Look(); settings.camera = CameraTools(); settings.luminance = 1; settings.flipHorizontal = false; settings.flipVertical = false; settings.showStats = false; settings.gameMode = false
             case "retro": settings.look.retro.enabled = true; settings.look.scaleMode = .integer
             case "lcd": settings.look.lcd.enabled = true; settings.look.scaleMode = .integer
             case "aperture", "slot", "shadow":
@@ -451,17 +459,17 @@ struct ContentView: View {
             case "stats": settings.showStats = true
             case "game": settings.gameMode = true
             case "freeze": frozen = true
-            case "peaking": settings.look.camera.peaking = true
-            case "zebras": settings.look.camera.zebras = true; settings.look.camera.zebraLevel = 72
-            case "falsecolor": settings.look.camera.falseColor = true
-            case "waveform": settings.look.camera.waveform = true
-            case "guides": settings.look.camera.guides = true; settings.look.camera.safeAreas = true
-            case "desqueeze": settings.look.camera.desqueeze = .x200
+            case "peaking": settings.camera.peaking = true
+            case "zebras": settings.camera.zebras = true; settings.camera.zebraLevel = 72
+            case "falsecolor": settings.camera.falseColor = true
+            case "waveform": settings.camera.waveform = true
+            case "guides": settings.camera.guides = true; settings.camera.safeAreas = true
+            case "desqueeze": settings.camera.desqueeze = .x200
             case "lut":
                 if let path = defaults.string(forKey: "LumenLUTFile") {
-                    settings.look.camera.lutName = try? LUTStore.shared.install(from: URL(fileURLWithPath: path))
+                    settings.camera.lutName = try? LUTStore.shared.install(from: URL(fileURLWithPath: path))
                 }
-                settings.look.camera.lut = settings.look.camera.lutName != nil
+                settings.camera.lut = settings.camera.lutName != nil
             case "pip":
                 Task {
                     var waited = 0

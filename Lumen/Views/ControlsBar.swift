@@ -117,19 +117,19 @@ struct ControlsBar: View {
 
     private var toolsMenu: some View {
         Menu {
-            Toggle(isOn: $settings.look.camera.peaking) { Label("Focus Peaking", systemImage: "scope") }
-            Toggle(isOn: $settings.look.camera.zebras) { Label("Zebras", systemImage: "line.diagonal") }
-            Toggle(isOn: $settings.look.camera.falseColor) { Label("False Colour", systemImage: "paintpalette") }
-            Toggle(isOn: $settings.look.camera.waveform) { Label("Waveform", systemImage: "waveform.path.ecg") }
-            Toggle(isOn: $settings.look.camera.guides) { Label("Frame Guides", systemImage: "rectangle.dashed") }
-            Picker(selection: $settings.look.camera.desqueeze) {
+            Toggle(isOn: $settings.camera.peaking) { Label("Focus Peaking", systemImage: "scope") }
+            Toggle(isOn: $settings.camera.zebras) { Label("Zebras", systemImage: "line.diagonal") }
+            Toggle(isOn: $settings.camera.falseColor) { Label("False Colour", systemImage: "paintpalette") }
+            Toggle(isOn: $settings.camera.waveform) { Label("Waveform", systemImage: "waveform.path.ecg") }
+            Toggle(isOn: $settings.camera.guides) { Label("Frame Guides", systemImage: "rectangle.dashed") }
+            Picker(selection: $settings.camera.desqueeze) {
                 ForEach(Desqueeze.allCases) { Text($0.label).tag($0) }
             } label: {
                 Label("De-squeeze", systemImage: "arrow.left.and.right")
             }
             .pickerStyle(.menu)
-            Toggle(isOn: $settings.look.camera.lut) { Label("LUT", systemImage: "camera.filters") }
-                .disabled(settings.look.camera.lutName == nil)
+            Toggle(isOn: $settings.camera.lut) { Label("LUT", systemImage: "camera.filters") }
+                .disabled(settings.camera.lutName == nil)
         } label: {
             Image(systemName: "camera.aperture")
                 .font(.title3)

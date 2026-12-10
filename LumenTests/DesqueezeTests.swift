@@ -70,7 +70,7 @@ final class DesqueezeTests: XCTestCase {
 
     func testRenderConfigPassesTheFactorToFraming() {
         var config = RenderConfig()
-        config.look.camera.desqueeze = .x180
+        config.camera.desqueeze = .x180
         XCTAssertEqual(config.framing.desqueeze, 1.8)
     }
 

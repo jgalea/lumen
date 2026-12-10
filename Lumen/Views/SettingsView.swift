@@ -179,7 +179,7 @@ struct SettingsView: View {
                 Button("Save") { settings.saveLook(named: newLookName) }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("Saves scaling, aspect, crop, picture, effect and camera tool settings.")
+                Text("Saves scaling, aspect, crop, picture and effect settings. Camera tools stay as they are when you switch looks.")
             }
             .fileImporter(isPresented: $importingLUT, allowedContentTypes: [UTType(filenameExtension: "cube") ?? .data], onCompletion: importLUT)
             .alert("Couldn't import the LUT", isPresented: Binding(get: { lutError != nil }, set: { if !$0 { lutError = nil } })) {
@@ -192,43 +192,48 @@ struct SettingsView: View {
 
     private var cameraSection: some View {
         Section {
-            Toggle("Focus peaking", isOn: $settings.look.camera.peaking)
-            if settings.look.camera.peaking {
-                Picker("Peaking colour", selection: $settings.look.camera.peakingColor) {
+            Toggle("Focus peaking", isOn: $settings.camera.peaking)
+            if settings.camera.peaking {
+                Picker("Peaking colour", selection: $settings.camera.peakingColor) {
                     ForEach(PeakingColor.allCases) { Text($0.label).tag($0) }
                 }
-                LabeledSlider("Sensitivity", value: $settings.look.camera.peakingSensitivity, range: 0...1, format: percent)
+                LabeledSlider("Sensitivity", value: $settings.camera.peakingSensitivity, range: 0...1, format: percent)
             }
-            Toggle("Zebras", isOn: $settings.look.camera.zebras)
-            if settings.look.camera.zebras {
-                LabeledSlider("Zebra level", value: $settings.look.camera.zebraLevel, range: CameraTools.zebraRange, format: { "\(Int($0.rounded()))%" })
+            Toggle("Zebras", isOn: $settings.camera.zebras)
+            if settings.camera.zebras {
+                LabeledSlider("Zebra level", value: $settings.camera.zebraLevel, range: CameraTools.zebraRange, format: { "\(Int($0.rounded()))%" })
             }
-            Toggle("False colour", isOn: $settings.look.camera.falseColor)
-            if settings.look.camera.falseColor {
+            Toggle("False colour", isOn: $settings.camera.falseColor)
+            if settings.camera.falseColor {
                 FalseColorLegend()
             }
-            Toggle("Waveform", isOn: $settings.look.camera.waveform)
-            Toggle("Frame guides", isOn: $settings.look.camera.guides)
-            if settings.look.camera.guides {
-                Picker("Frame lines", selection: $settings.look.camera.frameLine) {
+            Toggle("Waveform", isOn: $settings.camera.waveform)
+            Toggle("Frame guides", isOn: $settings.camera.guides)
+            if settings.camera.guides {
+                Picker("Frame lines", selection: $settings.camera.frameLine) {
                     ForEach(FrameLine.allCases) { Text($0.label).tag($0) }
                 }
-                Toggle("Centre cross", isOn: $settings.look.camera.centreCross)
-                Toggle("Rule of thirds", isOn: $settings.look.camera.thirds)
-                Toggle("Safe areas (90% and 80%)", isOn: $settings.look.camera.safeAreas)
+                Toggle("Centre cross", isOn: $settings.camera.centreCross)
+                Toggle("Rule of thirds", isOn: $settings.camera.thirds)
+                Toggle("Safe areas (90% and 80%)", isOn: $settings.camera.safeAreas)
             }
-            Picker("Anamorphic de-squeeze", selection: $settings.look.camera.desqueeze) {
+            Picker("Anamorphic de-squeeze", selection: $settings.camera.desqueeze) {
                 ForEach(Desqueeze.allCases) { Text($0.label).tag($0) }
             }
-            Toggle("Apply LUT", isOn: $settings.look.camera.lut)
-                .disabled(settings.look.camera.lutName == nil)
-            LabeledContent("LUT", value: settings.look.camera.lutName.map { ($0 as NSString).deletingPathExtension } ?? "None")
+            Toggle("Apply LUT", isOn: $settings.camera.lut)
+                .disabled(settings.camera.lutName == nil)
+            LabeledContent("LUT", value: settings.camera.lutName.map { ($0 as NSString).deletingPathExtension } ?? "None")
+            if let failed = settings.lutFailure {
+                Text(LUTStore.failureMessage(for: failed))
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
             Button("Import LUT…") { importingLUT = true }
-            if let name = settings.look.camera.lutName {
+            if let name = settings.camera.lutName {
                 Button("Remove LUT", role: .destructive) {
                     LUTStore.shared.remove(name)
-                    settings.look.camera.lutName = nil
-                    settings.look.camera.lut = false
+                    settings.camera.lutName = nil
+                    settings.camera.lut = false
                 }
             }
         } header: {
@@ -247,8 +252,8 @@ struct SettingsView: View {
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                     return try LUTStore.shared.install(from: url)
                 }.value
-                settings.look.camera.lutName = name
-                settings.look.camera.lut = true
+                settings.camera.lutName = name
+                settings.camera.lut = true
             } catch {
                 lutError = error.localizedDescription
             }

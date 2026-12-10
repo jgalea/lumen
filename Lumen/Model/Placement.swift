@@ -87,6 +87,16 @@ struct Placement: Equatable {
                       width: picture.width * sx, height: picture.height * sy)
     }
 
+    /// The picture rect in points for a container measured in points, worked out at the drawable's pixel size like the
+    /// renderer does. Pixel Perfect picks its whole-number scale from pixels, so working in points picks a different one.
+    static func pictureRect(source: CGSize, container: CGSize, scale: CGFloat, mode: ScaleMode, framing: Framing = Framing()) -> CGRect {
+        let s = max(scale, 1)
+        let pixels = CGSize(width: (container.width * s).rounded(), height: (container.height * s).rounded())
+        let r = pictureRect(source: source, container: pixels, mode: mode, framing: framing)
+        guard !r.isNull else { return r }
+        return CGRect(x: r.minX / s, y: r.minY / s, width: r.width / s, height: r.height / s)
+    }
+
     private static func contentArea(_ framing: Framing) -> CGRect {
         let full = CGRect(x: 0, y: 0, width: 1, height: 1)
         let area = framing.content.standardized.intersection(full)

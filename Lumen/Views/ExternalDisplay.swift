@@ -78,7 +78,7 @@ struct ExternalDisplayView: View {
     private var config: RenderConfig {
         var config = display.config
         config.luminance = min(config.luminance, maxLuminance)
-        config.look.camera = config.look.camera.cleanFeed
+        config.camera = config.camera.cleanFeed
         return config
     }
 }

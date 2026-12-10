@@ -53,6 +53,28 @@ final class PlacementTests: XCTestCase {
         XCTAssertLessThanOrEqual(p.dest.width, ipad.width)
     }
 
+    func testPixelPerfectPictureRectUsesTheDrawablesPixels() {
+        // A 1080p card on a 13-inch iPad: 2732x2048 pixels fit the source once over, while 1366x1024 points don't.
+        let screen = CGSize(width: 1366, height: 1024)
+        let r = Placement.pictureRect(source: hd, container: screen, scale: 2, mode: .integer)
+        XCTAssertEqual(r, CGRect(x: 203, y: 242, width: 960, height: 540))
+        let drawn = Placement.compute(source: hd, container: ipad, mode: .integer).dest
+        XCTAssertEqual(r, CGRect(x: drawn.minX / 2, y: drawn.minY / 2, width: drawn.width / 2, height: drawn.height / 2))
+        XCTAssertNotEqual(Placement.pictureRect(source: hd, container: screen, mode: .integer), r,
+                          "working in points picks a different scale, which is the bug this guards")
+    }
+
+    func testPictureRectAtScaleMatchesPointsForOtherModes() {
+        let screen = CGSize(width: 1366, height: 1024)
+        for mode in [ScaleMode.fit, .fill, .stretch] {
+            let points = Placement.pictureRect(source: hd, container: screen, mode: mode)
+            let scaled = Placement.pictureRect(source: hd, container: screen, scale: 2, mode: mode)
+            XCTAssertEqual(scaled.minX, points.minX, accuracy: 1, "\(mode)")
+            XCTAssertEqual(scaled.width, points.width, accuracy: 1, "\(mode)")
+            XCTAssertEqual(scaled.height, points.height, accuracy: 1, "\(mode)")
+        }
+    }
+
     func testCropTrimsEveryEdgeAndKeepsShape() {
         let p = Placement.compute(source: hd, container: ipad, mode: .fit, framing: Framing(crop: 0.1))
         XCTAssertEqual(p.uv.minX, 0.1, accuracy: 1e-9)
