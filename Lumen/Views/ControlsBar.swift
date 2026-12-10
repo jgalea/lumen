@@ -157,6 +157,40 @@ struct EmptyStateView: View {
     }
 }
 
+struct NoSignalView: View {
+    private let fixes: [(symbol: String, text: String)] = [
+        ("gamecontroller", "PlayStation: turn off HDCP. PS5: Settings > System > HDMI > Enable HDCP. PS4: Settings > System > Enable HDCP."),
+        ("cable.connector", "Check the HDMI cable is pushed in at both ends and the source is on."),
+        ("tv", "Some sources need 1080p or lower."),
+        ("lock.shield", "Streaming apps such as Netflix block capture."),
+    ]
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "video.slash")
+                .font(.system(size: 56, weight: .light))
+                .foregroundStyle(.secondary)
+            Text("No picture from the card")
+                .font(.title2.weight(.semibold))
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(fixes, id: \.symbol) { fix in
+                    Label {
+                        Text(fix.text)
+                    } icon: {
+                        Image(systemName: fix.symbol).frame(width: 24)
+                    }
+                }
+            }
+            .font(.body)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: 460, alignment: .leading)
+        }
+        .padding(.horizontal, 32)
+        .padding(.vertical, 96)
+        .allowsHitTesting(false)
+    }
+}
+
 /// Hardware keyboard shortcuts. The buttons are invisible but stay in the hierarchy so the keys work with the controls hidden.
 struct KeyboardShortcuts: View {
     struct Actions {
@@ -166,6 +200,7 @@ struct KeyboardShortcuts: View {
         var mute: () -> Void
         var cycleScale: () -> Void
         var toggleStats: () -> Void
+        var toggleGameMode: () -> Void
         var resetZoom: () -> Void
         var brighter: () -> Void
         var dimmer: () -> Void
@@ -182,6 +217,7 @@ struct KeyboardShortcuts: View {
             shortcut("Mute", "m", action: actions.mute)
             shortcut("Cycle Scaling", "z", action: actions.cycleScale)
             shortcut("Show Stats", "i", action: actions.toggleStats)
+            shortcut("Game Mode", "g", action: actions.toggleGameMode)
             shortcut("Reset Zoom", "0", action: actions.resetZoom)
             shortcut("Brighter", .upArrow, action: actions.brighter)
             shortcut("Dimmer", .downArrow, action: actions.dimmer)

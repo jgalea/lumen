@@ -9,6 +9,7 @@ final class FrameBox: @unchecked Sendable {
     typealias Sink = @Sendable (CVPixelBuffer, CMTime) -> Void
 
     let bars = BarDetector()
+    let signal = SignalMonitor()
 
     struct Counters: Equatable {
         var delivered: UInt64 = 0

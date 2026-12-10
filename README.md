@@ -28,6 +28,8 @@ An iPad monitor for USB-C HDMI capture cards. Plug in a card, connect a console,
 - Saved looks, plus built-in Clean, Retro TV, Handheld LCD and Vivid
 - Stats overlay: input and display frame rate, dropped frames, capture-to-screen delay
 - Hardware keyboard shortcuts (hold ⌘ to see them)
+- Game Mode: skips upscaling and the audio delay and picks the capture format with the least delay
+- Troubleshooting help when the card is connected but sends no picture
 - Built-in test pattern
 
 ## Keyboard
@@ -40,6 +42,7 @@ An iPad monitor for USB-C HDMI capture cards. Plug in a card, connect a console,
 | M | Mute |
 | Z | Cycle scaling |
 | I | Show stats |
+| G | Game Mode |
 | 0 | Reset zoom |
 | ↑ ↓ | Brightness |
 | ⌘ , | Settings |
@@ -55,4 +58,4 @@ open Lumen.xcodeproj
 
 To build for a device, create `Config/Local.xcconfig` with your team: `DEVELOPMENT_TEAM = YOURTEAMID`.
 
-To run without a capture card, launch with `-LumenDemo YES` for the test pattern. `-LumenPreset` takes a comma-separated list (`retro`, `lcd`, `aspect43`, `crop`, `mirror`, `zoom`, `stats`, `freeze`, `dim`, `fill`, `picture`, `neutral`), and `-LumenRecordSeconds 3` records a short clip on launch.
+To run without a capture card, launch with `-LumenDemo YES` for the test pattern. `-LumenPreset` takes a comma-separated list (`retro`, `lcd`, `aspect43`, `crop`, `mirror`, `zoom`, `stats`, `game`, `freeze`, `dim`, `fill`, `picture`, `neutral`), and `-LumenRecordSeconds 3` records a short clip on launch.
