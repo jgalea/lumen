@@ -12,21 +12,87 @@ struct PictureAdjustment: Codable, Equatable {
     static let neutral = PictureAdjustment()
 }
 
+enum MaskStyle: String, CaseIterable, Codable, Identifiable {
+    case aperture, slot, shadow
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .aperture: "Aperture grille"
+        case .slot: "Slot mask"
+        case .shadow: "Shadow mask"
+        }
+    }
+
+    /// Value the shader switches on.
+    var shaderIndex: Float {
+        switch self {
+        case .aperture: 0
+        case .slot: 1
+        case .shadow: 2
+        }
+    }
+}
+
 struct RetroEffect: Codable, Equatable {
     var enabled = false
     var curvature: Float = 0.08
     var scanlines: Float = 0.45
     var mask: Float = 0.25
     var vignette: Float = 0.3
+    var maskStyle = MaskStyle.aperture
 
     static let defaults = RetroEffect()
+}
+
+extension RetroEffect {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = RetroEffect()
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? d.enabled
+        curvature = (try? c.decodeIfPresent(Float.self, forKey: .curvature)) ?? d.curvature
+        scanlines = (try? c.decodeIfPresent(Float.self, forKey: .scanlines)) ?? d.scanlines
+        mask = (try? c.decodeIfPresent(Float.self, forKey: .mask)) ?? d.mask
+        vignette = (try? c.decodeIfPresent(Float.self, forKey: .vignette)) ?? d.vignette
+        maskStyle = (try? c.decodeIfPresent(MaskStyle.self, forKey: .maskStyle)) ?? d.maskStyle
+    }
+}
+
+/// Horizontal colour smear and slight softness, like a signal carried on one cable.
+struct CompositeEffect: Codable, Equatable {
+    var enabled = false
+    var strength: Float = 0.5
+
+    static let defaults = CompositeEffect()
+}
+
+extension CompositeEffect {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = CompositeEffect()
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? d.enabled
+        strength = (try? c.decodeIfPresent(Float.self, forKey: .strength)) ?? d.strength
+    }
 }
 
 struct LCDEffect: Codable, Equatable {
     var enabled = false
     var grid: Float = 0.5
+    /// Slightly muted, warm colour with lifted blacks, like an unlit handheld screen.
+    var handheldColors = false
 
     static let defaults = LCDEffect()
+}
+
+extension LCDEffect {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = LCDEffect()
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? d.enabled
+        grid = (try? c.decodeIfPresent(Float.self, forKey: .grid)) ?? d.grid
+        handheldColors = (try? c.decodeIfPresent(Bool.self, forKey: .handheldColors)) ?? d.handheldColors
+    }
 }
 
 enum AspectMode: String, CaseIterable, Codable, Identifiable {
@@ -69,6 +135,7 @@ struct Look: Codable, Equatable {
     var picture = PictureAdjustment.neutral
     var retro = RetroEffect.defaults
     var lcd = LCDEffect.defaults
+    var composite = CompositeEffect.defaults
 
     init() {}
 
@@ -84,6 +151,7 @@ struct Look: Codable, Equatable {
         picture = (try? c.decodeIfPresent(PictureAdjustment.self, forKey: .picture)) ?? d.picture
         retro = (try? c.decodeIfPresent(RetroEffect.self, forKey: .retro)) ?? d.retro
         lcd = (try? c.decodeIfPresent(LCDEffect.self, forKey: .lcd)) ?? d.lcd
+        composite = (try? c.decodeIfPresent(CompositeEffect.self, forKey: .composite)) ?? d.composite
     }
 }
 
@@ -102,6 +170,21 @@ struct SavedLook: Codable, Equatable, Identifiable {
         handheld.sharpPixels = true
         handheld.lcd.enabled = true
 
+        var arcade = Look()
+        arcade.aspect = .r4x3
+        arcade.retro = RetroEffect(enabled: true, curvature: 0.06, scanlines: 0.55, mask: 0.6, vignette: 0.3, maskStyle: .aperture)
+
+        var livingRoom = Look()
+        livingRoom.aspect = .r4x3
+        livingRoom.retro = RetroEffect(enabled: true, curvature: 0.12, scanlines: 0.4, mask: 0.55, vignette: 0.4, maskStyle: .slot)
+        livingRoom.composite = CompositeEffect(enabled: true, strength: 0.6)
+
+        var colourHandheld = Look()
+        colourHandheld.scaleMode = .integer
+        colourHandheld.aspect = .r3x2
+        colourHandheld.sharpPixels = true
+        colourHandheld.lcd = LCDEffect(enabled: true, grid: 0.35, handheldColors: true)
+
         var vivid = Look()
         vivid.upscale = true
         vivid.picture.contrast = 1.1
@@ -113,6 +196,9 @@ struct SavedLook: Codable, Equatable, Identifiable {
             SavedLook(id: id(2), name: "Retro TV", look: retroTV),
             SavedLook(id: id(3), name: "Handheld LCD", look: handheld),
             SavedLook(id: id(4), name: "Vivid", look: vivid),
+            SavedLook(id: id(5), name: "Arcade CRT", look: arcade),
+            SavedLook(id: id(6), name: "Living Room TV", look: livingRoom),
+            SavedLook(id: id(7), name: "Colour Handheld", look: colourHandheld),
         ]
     }()
 }

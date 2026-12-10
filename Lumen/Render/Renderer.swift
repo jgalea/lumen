@@ -29,6 +29,9 @@ struct Uniforms {
     var lcdGrid: Float
     /// 0 for RGB; 1 and 2 for Rec. 709 full and video range; 3 and 4 for Rec. 601.
     var yuv: Float = 0
+    var maskStyle: Float = 0
+    var composite: Float = 0
+    var lcdColor: Float = 0
 }
 
 /// Values the render loop reads each frame, copied from DisplaySettings on the main thread.
@@ -244,6 +247,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         let p = config.look.picture
         let r = config.look.retro
         let lcd = config.look.lcd
+        let composite = config.look.composite
         let uv = placement.uv
         return Uniforms(
             uvRect: SIMD4(Float(uv.minX), Float(uv.minY), Float(uv.width), Float(uv.height)),
@@ -253,7 +257,9 @@ final class Renderer: NSObject, MTKViewDelegate {
             hue: p.hue * .pi / 180, gamma: p.gamma, luminance: config.luminance,
             crt: r.enabled ? 1 : 0, curvature: r.curvature, scanlines: r.scanlines, mask: r.mask, vignette: r.vignette,
             flipX: config.flipHorizontal ? 1 : 0, flipY: config.flipVertical ? 1 : 0,
-            lcd: lcd.enabled && !r.enabled ? 1 : 0, lcdGrid: lcd.grid)
+            lcd: lcd.enabled && !r.enabled ? 1 : 0, lcdGrid: lcd.grid,
+            maskStyle: r.maskStyle.shaderIndex, composite: composite.enabled ? composite.strength : 0,
+            lcdColor: lcd.enabled && !r.enabled && lcd.handheldColors ? 1 : 0)
     }
 
     /// Wraps the frame's memory as Metal textures without copying: one BGRA texture, or luma and chroma planes for YUV.

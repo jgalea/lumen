@@ -92,16 +92,31 @@ struct SettingsView: View {
                     case .crt:
                         LabeledSlider("Curvature", value: $settings.look.retro.curvature, range: 0...0.25, format: percentOf(0.25))
                         LabeledSlider("Scanlines", value: $settings.look.retro.scanlines, range: 0...1, format: percent)
-                        LabeledSlider("Phosphor mask", value: $settings.look.retro.mask, range: 0...1, format: percent)
+                        Picker("Mask", selection: $settings.look.retro.maskStyle) {
+                            ForEach(MaskStyle.allCases) { Text($0.label).tag($0) }
+                        }
+                        LabeledSlider("Mask strength", value: $settings.look.retro.mask, range: 0...1, format: percent)
                         LabeledSlider("Vignette", value: $settings.look.retro.vignette, range: 0...1, format: percent)
                         Button("Reset CRT") { settings.look.retro = RetroEffect(enabled: true) }
                     case .lcd:
                         LabeledSlider("Grid strength", value: $settings.look.lcd.grid, range: 0...1, format: percent)
+                        Toggle("Handheld colours", isOn: $settings.look.lcd.handheldColors)
                         Text("Works best with Pixel Perfect scaling and Sharp pixels.")
                             .font(.footnote).foregroundStyle(.secondary)
                     case .none:
                         EmptyView()
                     }
+                }
+
+                Section {
+                    Toggle("Composite video", isOn: $settings.look.composite.enabled)
+                    if settings.look.composite.enabled {
+                        LabeledSlider("Softness", value: $settings.look.composite.strength, range: 0...1, format: percent)
+                    }
+                } header: {
+                    Text("Signal")
+                } footer: {
+                    Text("Smears colour sideways and softens the picture slightly. Works with or without the CRT effect.")
                 }
 
                 Section {

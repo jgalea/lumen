@@ -200,3 +200,49 @@ final class VideoModeTests: XCTestCase {
         XCTAssertEqual(CaptureManager.preferredMode(in: modes), modes[0])
     }
 }
+
+final class RetroLookTests: XCTestCase {
+    func testSettingsWithoutNewEffectFieldsStillLoad() throws {
+        let json = """
+        {"look":{"retro":{"enabled":true,"curvature":0.1,"scanlines":0.5,"mask":0.2,"vignette":0.3},
+                 "lcd":{"enabled":true,"grid":0.7}}}
+        """
+        let s = try JSONDecoder().decode(DisplaySettings.Stored.self, from: Data(json.utf8))
+        XCTAssertTrue(s.look.retro.enabled)
+        XCTAssertEqual(s.look.retro.curvature, 0.1)
+        XCTAssertEqual(s.look.retro.maskStyle, .aperture)
+        XCTAssertTrue(s.look.lcd.enabled)
+        XCTAssertEqual(s.look.lcd.grid, 0.7)
+        XCTAssertFalse(s.look.lcd.handheldColors)
+        XCTAssertEqual(s.look.composite, .defaults)
+    }
+
+    func testUnknownMaskStyleFallsBack() throws {
+        let json = #"{"enabled":true,"maskStyle":"future"}"#
+        let r = try JSONDecoder().decode(RetroEffect.self, from: Data(json.utf8))
+        XCTAssertTrue(r.enabled)
+        XCTAssertEqual(r.maskStyle, .aperture)
+    }
+
+    func testNewOptionsRoundTrip() throws {
+        var look = Look()
+        look.retro.maskStyle = .shadow
+        look.composite = CompositeEffect(enabled: true, strength: 0.8)
+        look.lcd.handheldColors = true
+        let back = try JSONDecoder().decode(Look.self, from: JSONEncoder().encode(look))
+        XCTAssertEqual(back, look)
+    }
+
+    func testBuiltInLooksUseTheNewOptions() {
+        let all = SavedLook.builtIn
+        XCTAssertEqual(Set(all.map(\.id)).count, all.count)
+        let byName = Dictionary(uniqueKeysWithValues: all.map { ($0.name, $0.look) })
+        XCTAssertEqual(byName["Arcade CRT"]?.retro.maskStyle, .aperture)
+        XCTAssertEqual(byName["Arcade CRT"]?.retro.enabled, true)
+        XCTAssertEqual(byName["Living Room TV"]?.retro.maskStyle, .slot)
+        XCTAssertEqual(byName["Living Room TV"]?.composite.enabled, true)
+        XCTAssertEqual(byName["Colour Handheld"]?.lcd.handheldColors, true)
+        XCTAssertEqual(byName["Colour Handheld"]?.lcd.enabled, true)
+        XCTAssertEqual(byName["Retro TV"]?.retro.maskStyle, .aperture)
+    }
+}
