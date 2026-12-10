@@ -211,15 +211,19 @@ final class CaptureManager: NSObject {
     }
 
     private func apply(_ mode: VideoMode, to device: AVCaptureDevice) {
-        guard let format = device.formats.first(where: {
-            let d = CMVideoFormatDescriptionGetDimensions($0.formatDescription)
-            return d.width == mode.width && d.height == mode.height
-                && $0.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= mode.fps - 0.01 }
-        }) else { return }
+        let matches = device.formats.lazy.compactMap { format -> (AVCaptureDevice.Format, AVFrameRateRange)? in
+            let d = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+            guard d.width == mode.width, d.height == mode.height,
+                  let range = format.videoSupportedFrameRateRanges.first(where: { $0.maxFrameRate.rounded() == mode.fps })
+            else { return nil }
+            return (format, range)
+        }
+        guard let (format, range) = matches.first else { return }
         do {
             try device.lockForConfiguration()
             device.activeFormat = format
-            let duration = CMTime(value: 1000, timescale: CMTimeScale(mode.fps * 1000))
+            // The card's own duration: macOS throws when asked for 1/60 s and the card offers 1/60.00024 s.
+            let duration = range.minFrameDuration
             device.activeVideoMinFrameDuration = duration
             device.activeVideoMaxFrameDuration = duration
             device.unlockForConfiguration()
