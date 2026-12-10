@@ -4,6 +4,7 @@ import SwiftUI
 struct VideoView: UIViewRepresentable {
     let renderer: Renderer
     let config: RenderConfig
+    var suspended = false
 
     func makeUIView(context: Context) -> MTKView {
         let view = MTKView()
@@ -15,5 +16,6 @@ struct VideoView: UIViewRepresentable {
 
     func updateUIView(_ view: MTKView, context: Context) {
         renderer.config = config
+        renderer.suspended = suspended
     }
 }

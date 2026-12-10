@@ -27,6 +27,9 @@ An iPad monitor for USB-C HDMI capture cards. Plug in a card, connect a console,
 - Dimming below the iPad's minimum brightness, and boosting into the screen's HDR headroom
 - Saved looks, plus built-in Clean, Retro TV, Handheld LCD and Vivid
 - Stats overlay: input and display frame rate, dropped frames, capture-to-screen delay
+- Picture in Picture, to keep the picture floating over other apps
+- Full-screen picture on an external display or AirPlay screen, with the controls on the iPad
+- Split View, Slide Over and Stage Manager
 - Hardware keyboard shortcuts (hold ⌘ to see them)
 - Built-in test pattern
 
@@ -41,6 +44,7 @@ An iPad monitor for USB-C HDMI capture cards. Plug in a card, connect a console,
 | Z | Cycle scaling |
 | I | Show stats |
 | 0 | Reset zoom |
+| P | Picture in Picture |
 | ↑ ↓ | Brightness |
 | ⌘ , | Settings |
 
@@ -55,4 +59,4 @@ open Lumen.xcodeproj
 
 To build for a device, create `Config/Local.xcconfig` with your team: `DEVELOPMENT_TEAM = YOURTEAMID`.
 
-To run without a capture card, launch with `-LumenDemo YES` for the test pattern. `-LumenPreset` takes a comma-separated list (`retro`, `lcd`, `aspect43`, `crop`, `mirror`, `zoom`, `stats`, `freeze`, `dim`, `fill`, `picture`, `neutral`), and `-LumenRecordSeconds 3` records a short clip on launch.
+To run without a capture card, launch with `-LumenDemo YES` for the test pattern. `-LumenPreset` takes a comma-separated list (`retro`, `lcd`, `aspect43`, `crop`, `mirror`, `zoom`, `stats`, `freeze`, `dim`, `fill`, `picture`, `neutral`, `pip`), and `-LumenRecordSeconds 3` records a short clip on launch.

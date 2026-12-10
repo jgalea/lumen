@@ -61,6 +61,11 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
     }
 
+    /// Stops drawing while the picture is elsewhere (Picture in Picture) or the app can't use the GPU (background).
+    var suspended = false {
+        didSet { if !suspended { dirty = true } }
+    }
+
     private let frames: FrameBox
     private let queue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
@@ -126,6 +131,10 @@ final class Renderer: NSObject, MTKViewDelegate {
         super.init()
     }
 
+    deinit {
+        frames.setObserver(nil, for: self)
+    }
+
     func configure(_ view: MTKView) {
         view.device = device
         view.delegate = self
@@ -143,7 +152,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     func drive(_ view: MTKView) {
         let pending = OSAllocatedUnfairLock(initialState: false)
         nonisolated(unsafe) weak var target = view
-        frames.setObserver {
+        frames.setObserver({
             let schedule = pending.withLock { waiting -> Bool in
                 guard !waiting else { return false }
                 waiting = true
@@ -154,7 +163,7 @@ final class Renderer: NSObject, MTKViewDelegate {
                 pending.withLock { $0 = false }
                 target?.draw()
             }
-        }
+        }, for: self)
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
@@ -162,6 +171,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     func draw(in view: MTKView) {
+        guard !suspended else { return }
         let (buffer, generation, time, arrival) = frames.latest()
         let sizeChanged = view.drawableSize != lastDrawableSize
         let content = frames.bars.content

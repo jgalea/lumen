@@ -5,6 +5,7 @@ struct ContentView: View {
     @State private var capture: CaptureManager
     @State private var audio = AudioPassthrough()
     @State private var renderer: Renderer?
+    @State private var pip: PictureInPicture
     @State private var controlsVisible = true
     @State private var showSettings = false
     @State private var toast: String?
@@ -23,11 +24,13 @@ struct ContentView: View {
     @State private var stats: Stats?
 
     @Environment(\.scenePhase) private var scenePhase
+    private let external = ExternalDisplay.shared
 
     init() {
         let capture = CaptureManager()
         _capture = State(initialValue: capture)
         _renderer = State(initialValue: Renderer(frames: capture.frames))
+        _pip = State(initialValue: PictureInPicture(frames: capture.frames))
     }
 
     private var isLive: Bool { capture.status == .running || capture.status == .demo }
@@ -36,9 +39,26 @@ struct ContentView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            if let renderer {
-                VideoView(renderer: renderer, config: renderConfig)
+            if PictureInPicture.isSupported {
+                PictureInPictureLayerView(pip: pip)
                     .ignoresSafeArea()
+            }
+
+            if let renderer {
+                VideoView(renderer: renderer, config: renderConfig, suspended: pip.isActive || scenePhase == .background)
+                    .ignoresSafeArea()
+                    .opacity(pip.isActive ? 0 : 1)
+            }
+
+            if pip.isActive {
+                VStack(spacing: 12) {
+                    Image(systemName: "pip")
+                        .font(.system(size: 56, weight: .light))
+                    Text("Playing in Picture in Picture")
+                        .font(.title3.weight(.semibold))
+                }
+                .foregroundStyle(.secondary)
+                .padding(32)
             }
 
             if !isLive {
@@ -50,13 +70,14 @@ struct ContentView: View {
             }
 
             StatusBadges(recordingSince: recordingSince, frozen: frozen, zoom: zoom,
-                         stats: settings.showStats ? stats : nil)
+                         external: external.isConnected, stats: settings.showStats ? stats : nil)
 
             if controlsVisible || settings.keepControlsVisible {
                 ControlsBar(capture: capture, settings: settings, audioLevel: audio.level,
-                            isRecording: recorder != nil, isFrozen: frozen,
+                            isRecording: recorder != nil, isFrozen: frozen, pip: pip,
                             onSnapshot: snapshot, onRecord: toggleRecording,
-                            onFreeze: toggleFreeze, onSettings: { showSettings = true })
+                            onFreeze: toggleFreeze, onPictureInPicture: togglePictureInPicture,
+                            onSettings: { showSettings = true })
                     .transition(.opacity)
             }
 
@@ -83,6 +104,7 @@ struct ContentView: View {
             }
             .ignoresSafeArea()
         }
+        .background { ExternalDisplayAccessory().frame(width: 0, height: 0) }
         .contentShape(Rectangle())
         // Only listen for double-taps while zoomed, so a single tap isn't held back waiting for a second one.
         .gesture(TapGesture(count: 2).onEnded { resetZoom() }, including: zoom > 1 ? .all : .subviews)
@@ -100,6 +122,10 @@ struct ContentView: View {
             scheduleHide()
         }
         .task(id: settings.showStats) { await pollStats() }
+        .onAppear { external.frames = capture.frames }
+        .onChange(of: renderConfig, initial: true) { external.config = renderConfig }
+        .onChange(of: isLive, initial: true) { external.isLive = isLive }
+        .onChange(of: pip.isActive) { audio.holdsSession = pip.isActive }
         .onChange(of: settings.audioEnabled) { Task { await syncAudio() } }
         .onChange(of: settings.volume) { audio.volume = settings.volume }
         .onChange(of: settings.look.upscale, initial: true) { capture.prefersRGB = settings.look.upscale }
@@ -118,10 +144,12 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
+                // Coming back to Lumen brings the picture home from its floating window.
+                if pip.isActive { pip.stop() }
                 Task { await capture.start(); await syncAudio() }
             } else if phase == .background {
                 if recorder != nil { stopRecording() }
-                audio.stop()
+                if !pip.isActive { audio.stop() }
             }
         }
         .animation(.easeInOut(duration: 0.2), value: controlsVisible)
@@ -136,7 +164,7 @@ struct ContentView: View {
     }
 
     private var maxLuminance: Float {
-        let screen = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen
+        let screen = (UIApplication.shared.connectedScenes.first { $0.session.role == .windowApplication } as? UIWindowScene)?.screen
         return Float(max(1, screen?.potentialEDRHeadroom ?? 1))
     }
 
@@ -210,6 +238,16 @@ struct ContentView: View {
         Task {
             try? await Task.sleep(for: .seconds(2))
             if toast == message { toast = nil }
+        }
+    }
+
+    private func togglePictureInPicture() {
+        if pip.isActive {
+            pip.stop()
+        } else if isLive, pip.isPossible {
+            // PiP needs an active playback session before it starts, even with the card's sound muted.
+            audio.holdsSession = true
+            pip.start()
         }
     }
 
@@ -325,6 +363,7 @@ struct ContentView: View {
             },
             toggleStats: { settings.showStats.toggle() },
             resetZoom: resetZoom,
+            pictureInPicture: togglePictureInPicture,
             brighter: { settings.luminance = min(settings.luminance + 0.05, maxLuminance) },
             dimmer: { settings.luminance = max(settings.luminance - 0.05, 0.05) },
             settings: { showSettings = true })
@@ -351,6 +390,15 @@ struct ContentView: View {
             case "zoom": zoom = 2.5; pan = CGPoint(x: 0.2, y: 0.1)
             case "stats": settings.showStats = true
             case "freeze": frozen = true
+            case "pip":
+                Task {
+                    var waited = 0
+                    while !(isLive && pip.isPossible && scenePhase == .active), waited < 100 {
+                        waited += 1
+                        try? await Task.sleep(for: .milliseconds(100))
+                    }
+                    togglePictureInPicture()
+                }
             default: break
             }
         }
@@ -380,6 +428,7 @@ struct StatusBadges: View {
     let recordingSince: Date?
     let frozen: Bool
     let zoom: CGFloat
+    let external: Bool
     let stats: Stats?
 
     var body: some View {
@@ -398,6 +447,9 @@ struct StatusBadges: View {
                 }
                 if zoom > 1.01 {
                     badge { Image(systemName: "plus.magnifyingglass"); Text(String(format: "%.1f×", zoom)) }
+                }
+                if external {
+                    badge { Image(systemName: "tv"); Text("External display") }
                 }
                 Spacer()
                 if let stats {
