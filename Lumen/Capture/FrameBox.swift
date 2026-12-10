@@ -23,7 +23,7 @@ final class FrameBox: @unchecked Sendable {
         var arrival: CFTimeInterval = 0
         var generation: UInt64 = 0
         var counters = Counters()
-        var observer: (@Sendable () -> Void)?
+        var observers: [ObjectIdentifier: @Sendable () -> Void] = [:]
         var sink: Sink?
     }
 
@@ -31,21 +31,21 @@ final class FrameBox: @unchecked Sendable {
 
     /// `time` is on the host clock, so it lines up with audio timestamps and CACurrentMediaTime.
     func put(_ buffer: CVPixelBuffer, time: CMTime) {
-        let (sink, observer) = state.withLock {
+        let (sink, observers) = state.withLock {
             $0.buffer = buffer
             $0.time = time
             $0.arrival = CACurrentMediaTime()
             $0.generation &+= 1
             $0.counters.delivered &+= 1
-            return ($0.sink, $0.observer)
+            return ($0.sink, Array($0.observers.values))
         }
         sink?(buffer, time)
-        observer?()
+        for observer in observers { observer() }
     }
 
-    /// Called after every new frame, so the renderer can draw it straight away.
-    func setObserver(_ observer: (@Sendable () -> Void)?) {
-        state.withLock { $0.observer = observer }
+    /// Called after every new frame, so each screen can draw it straight away. One observer per owner; nil removes it.
+    func setObserver(_ observer: (@Sendable () -> Void)?, for owner: AnyObject) {
+        state.withLock { $0.observers[ObjectIdentifier(owner)] = observer }
     }
 
     func noteDropped() {

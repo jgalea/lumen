@@ -141,6 +141,9 @@ struct SettingsView: View {
                             ForEach(capture.modes) { Text($0.label).tag(Optional($0)) }
                         }
                     }
+                    if capture.status == .running {
+                        LabeledContent("Split View and Stage Manager", value: capture.multitaskingEnabled ? "On" : "Off")
+                    }
                     Toggle("Test pattern", isOn: Binding(get: { capture.demoEnabled }, set: { capture.demoEnabled = $0 }))
                 }
 
@@ -152,6 +155,7 @@ struct SettingsView: View {
                     shortcutRow("Cycle scaling", "Z")
                     shortcutRow("Show stats", "I")
                     shortcutRow("Reset zoom", "0")
+                    shortcutRow("Picture in Picture", "P")
                     shortcutRow("Brightness", "↑ ↓")
                     shortcutRow("Settings", "⌘ ,")
                 } header: {

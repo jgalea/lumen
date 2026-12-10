@@ -1,6 +1,7 @@
 import AVFoundation
 import Observation
 import UIKit
+import os
 
 struct VideoMode: Hashable, Identifiable {
     let width: Int32
@@ -27,6 +28,8 @@ final class CaptureManager: NSObject {
     private(set) var deviceName: String?
     private(set) var modes: [VideoMode] = []
     private(set) var activeMode: VideoMode?
+    /// Whether capture keeps running in Split View, Slide Over, Stage Manager and Picture in Picture.
+    private(set) var multitaskingEnabled = false
     /// MetalFX needs RGB frames; otherwise the card's own YUV frames skip a conversion step.
     var prefersRGB = false {
         didSet { if prefersRGB != oldValue { applyPixelFormat() } }
@@ -51,6 +54,7 @@ final class CaptureManager: NSObject {
     @ObservationIgnored private var demo: TestPatternSource?
     @ObservationIgnored private var userPickedMode = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private let log = Logger(subsystem: "com.jeangalea.lumen", category: "capture")
 
     override init() {
         super.init()
@@ -66,6 +70,15 @@ final class CaptureManager: NSObject {
                 Task { @MainActor in await self?.refresh() }
             })
         }
+        // Logged so a device test can tell whether the background or another app paused the card.
+        let log = self.log
+        observers.append(nc.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: .main) { note in
+            let reason = note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int ?? -1
+            log.notice("Capture interrupted, reason \(reason, privacy: .public)")
+        })
+        observers.append(nc.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: session, queue: .main) { _ in
+            log.notice("Capture interruption ended")
+        })
     }
 
     func start() async {
@@ -127,7 +140,13 @@ final class CaptureManager: NSObject {
         if let input = try? AVCaptureDeviceInput(device: newDevice), session.canAddInput(input) {
             session.addInput(input)
         }
+        // Only settable before the session starts; without it Split View and Stage Manager pause the picture.
+        if !session.isRunning, session.isMultitaskingCameraAccessSupported {
+            session.isMultitaskingCameraAccessEnabled = true
+        }
+        multitaskingEnabled = session.isMultitaskingCameraAccessEnabled
         session.commitConfiguration()
+        log.notice("Multitasking camera access supported \(self.session.isMultitaskingCameraAccessSupported, privacy: .public), enabled \(self.multitaskingEnabled, privacy: .public)")
         applyPixelFormat()
         frames.bars.reset()
         frames.signal.reset()
@@ -179,7 +198,11 @@ final class CaptureManager: NSObject {
     }
 
     private func startDemo() {
-        guard demo == nil else { return }
+        // A permission check can land after the pattern started; the pattern still owns the screen.
+        guard demo == nil else {
+            status = .demo
+            return
+        }
         let source = TestPatternSource(frames: frames)
         source.start()
         demo = source

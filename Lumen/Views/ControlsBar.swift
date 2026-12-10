@@ -6,49 +6,23 @@ struct ControlsBar: View {
     let audioLevel: Float
     let isRecording: Bool
     let isFrozen: Bool
+    let pip: PictureInPicture
     let onSnapshot: () -> Void
     let onRecord: () -> Void
     let onFreeze: () -> Void
+    let onPictureInPicture: () -> Void
     let onSettings: () -> Void
 
     private var isLive: Bool { capture.status == .running || capture.status == .demo }
 
     var body: some View {
         VStack {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(capture.deviceName ?? "No capture card")
-                        .font(.headline)
-                    if let mode = capture.activeMode {
-                        Text(mode.label)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                HStack(spacing: 2) {
-                    barButton(settings.audioEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
-                              label: settings.audioEnabled ? "Mute" : "Unmute") {
-                        settings.audioEnabled.toggle()
-                    }
-                    if settings.audioEnabled && capture.status == .running {
-                        LevelMeter(level: audioLevel)
-                            .frame(width: 6, height: 26)
-                            .accessibilityHidden(true)
-                    }
-                }
-                barButton(isFrozen ? "play.fill" : "pause.fill", label: isFrozen ? "Resume" : "Freeze frame", action: onFreeze)
-                    .disabled(!isLive)
-                barButton("camera.fill", label: "Screenshot", action: onSnapshot)
-                    .disabled(!isLive)
-                barButton(isRecording ? "stop.circle.fill" : "record.circle", label: isRecording ? "Stop recording" : "Record",
-                          tint: isRecording ? .red : nil, action: onRecord)
-                    .disabled(!isLive && !isRecording)
-                barButton("slider.horizontal.3", label: "Settings", action: onSettings)
+            // Narrow windows in Split View and Slide Over drop the card name first, then fold the less used buttons into a menu.
+            ViewThatFits(in: .horizontal) {
+                topBar(showsName: true, folded: false)
+                topBar(showsName: false, folded: false)
+                topBar(showsName: false, folded: true)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .padding(.horizontal, 16)
             .padding(.top, 12)
 
@@ -67,12 +41,84 @@ struct ControlsBar: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .background(.ultraThinMaterial, in: Capsule())
+            .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
     }
 
+    private func topBar(showsName: Bool, folded: Bool) -> some View {
+        HStack(spacing: folded ? 4 : 12) {
+            if showsName {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(capture.deviceName ?? "No capture card")
+                        .font(.headline)
+                    if let mode = capture.activeMode {
+                        Text(mode.label)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .lineLimit(1)
+                .fixedSize()
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 2) {
+                barButton(settings.audioEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                          label: settings.audioEnabled ? "Mute" : "Unmute") {
+                    settings.audioEnabled.toggle()
+                }
+                if settings.audioEnabled && capture.status == .running {
+                    LevelMeter(level: audioLevel)
+                        .frame(width: 6, height: 26)
+                        .accessibilityHidden(true)
+                }
+            }
+            if folded {
+                recordButton
+                Menu {
+                    Button(isFrozen ? "Resume" : "Freeze Frame", systemImage: isFrozen ? "play.fill" : "pause.fill", action: onFreeze)
+                        .disabled(!isLive)
+                    Button("Screenshot", systemImage: "camera.fill", action: onSnapshot)
+                        .disabled(!isLive)
+                    if PictureInPicture.isSupported {
+                        Button(pipLabel, systemImage: pip.isActive ? "pip.exit" : "pip.enter", action: onPictureInPicture)
+                            .disabled(!canUsePictureInPicture)
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.title3)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("More")
+            } else {
+                barButton(isFrozen ? "play.fill" : "pause.fill", label: isFrozen ? "Resume" : "Freeze frame", action: onFreeze)
+                    .disabled(!isLive)
+                barButton("camera.fill", label: "Screenshot", action: onSnapshot)
+                    .disabled(!isLive)
+                recordButton
+                if PictureInPicture.isSupported {
+                    barButton(pip.isActive ? "pip.exit" : "pip.enter", label: pipLabel, action: onPictureInPicture)
+                        .disabled(!canUsePictureInPicture)
+                }
+            }
+            barButton("slider.horizontal.3", label: "Settings", action: onSettings)
+        }
+        .padding(.horizontal, folded ? 8 : 16)
+        .padding(.vertical, 10)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var recordButton: some View {
+        barButton(isRecording ? "stop.circle.fill" : "record.circle", label: isRecording ? "Stop recording" : "Record",
+                  tint: isRecording ? .red : nil, action: onRecord)
+            .disabled(!isLive && !isRecording)
+    }
+
+    private var pipLabel: String { pip.isActive ? "Exit Picture in Picture" : "Picture in Picture" }
+    private var canUsePictureInPicture: Bool { pip.isActive || (isLive && pip.isPossible) }
+
     private var maxLuminance: Float {
-        let screen = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.screen
+        let screen = (UIApplication.shared.connectedScenes.first { $0.session.role == .windowApplication } as? UIWindowScene)?.screen
         return Float(screen?.potentialEDRHeadroom ?? 1)
     }
 
@@ -202,6 +248,7 @@ struct KeyboardShortcuts: View {
         var toggleStats: () -> Void
         var toggleGameMode: () -> Void
         var resetZoom: () -> Void
+        var pictureInPicture: () -> Void
         var brighter: () -> Void
         var dimmer: () -> Void
         var settings: () -> Void
@@ -219,6 +266,7 @@ struct KeyboardShortcuts: View {
             shortcut("Show Stats", "i", action: actions.toggleStats)
             shortcut("Game Mode", "g", action: actions.toggleGameMode)
             shortcut("Reset Zoom", "0", action: actions.resetZoom)
+            shortcut("Picture in Picture", "p", action: actions.pictureInPicture)
             shortcut("Brighter", .upArrow, action: actions.brighter)
             shortcut("Dimmer", .downArrow, action: actions.dimmer)
             shortcut("Settings", ",", modifiers: .command, action: actions.settings)
