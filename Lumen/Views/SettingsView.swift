@@ -7,6 +7,8 @@ struct SettingsView: View {
     let upscaleSupported: Bool
     let maxLuminance: Float
     @Environment(\.dismiss) private var dismiss
+    @Environment(Store.self) private var store
+    @State private var paywall: ProFeature?
     @State private var naming = false
     @State private var newLookName = ""
     @State private var importingLUT = false
@@ -24,18 +26,27 @@ struct SettingsView: View {
         }
     }
 
+    /// What's on screen: Pro effects a free copy has saved show as off.
+    private var look: Look { settings.look.allowed(isPro: store.isPro) }
+
     private var effect: Binding<Effect> {
         Binding(
-            get: { settings.look.retro.enabled ? .crt : (settings.look.lcd.enabled ? .lcd : .none) },
+            get: { look.retro.enabled ? .crt : (look.lcd.enabled ? .lcd : .none) },
             set: {
                 settings.look.retro.enabled = $0 == .crt
                 settings.look.lcd.enabled = $0 == .lcd
             })
     }
 
+    private var composite: Binding<Bool> {
+        Binding(get: { look.composite.enabled }, set: { settings.look.composite.enabled = $0 })
+    }
+
     var body: some View {
         NavigationStack {
             Form {
+                proSection
+
                 looksSection
 
                 Section {
@@ -91,6 +102,7 @@ struct SettingsView: View {
                         ForEach(Effect.allCases) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                    .proGated(.effects)
                     switch effect.wrappedValue {
                     case .crt:
                         LabeledSlider("Curvature", value: $settings.look.retro.curvature, range: 0...0.25, format: percentOf(0.25))
@@ -114,8 +126,9 @@ struct SettingsView: View {
                 cameraSection
 
                 Section {
-                    Toggle("Composite video", isOn: $settings.look.composite.enabled)
-                    if settings.look.composite.enabled {
+                    Toggle("Composite video", isOn: composite)
+                        .proGated(.effects)
+                    if look.composite.enabled {
                         LabeledSlider("Softness", value: $settings.look.composite.strength, range: 0...1, format: percent)
                     }
                 } header: {
@@ -174,6 +187,7 @@ struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
+            .paywall($paywall)
             .alert("Save Look", isPresented: $naming) {
                 TextField("Name", text: $newLookName)
                 Button("Save") { settings.saveLook(named: newLookName) }
@@ -260,6 +274,27 @@ struct SettingsView: View {
         }
     }
 
+    private var proSection: some View {
+        Section {
+            NavigationLink {
+                PaywallView()
+            } label: {
+                LabeledContent("Lumen Pro", value: store.isPro ? "Unlocked" : store.product?.displayPrice ?? "")
+            }
+            if !store.isPro {
+                Button("Restore Purchase") { Task { await store.restore() } }
+                    .disabled(store.isWorking)
+                if let message = store.message {
+                    Text(message).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        } footer: {
+            if !store.isPro {
+                Text("Adds retro effects, every look, recording, Picture in Picture and external displays.")
+            }
+        }
+    }
+
     private var looksSection: some View {
         Section {
             ForEach(SavedLook.builtIn) { lookRow($0) }
@@ -269,6 +304,7 @@ struct SettingsView: View {
                 newLookName = ""
                 naming = true
             }
+            .proGated(.savedLooks)
         } header: {
             Text("Looks")
         } footer: {
@@ -276,17 +312,22 @@ struct SettingsView: View {
         }
     }
 
-    private func lookRow(_ saved: SavedLook) -> some View {
-        Button {
+    @ViewBuilder private func lookRow(_ saved: SavedLook) -> some View {
+        let row = Button {
             settings.look = saved.look
         } label: {
             HStack {
                 Text(saved.name).foregroundStyle(.primary)
                 Spacer()
-                if settings.look == saved.look {
+                if look == saved.look {
                     Image(systemName: "checkmark").foregroundStyle(.tint)
                 }
             }
+        }
+        if let feature = saved.proFeature {
+            row.proGated(feature)
+        } else {
+            row
         }
     }
 

@@ -1,0 +1,38 @@
+{
+  "identifier" : "4C1F2A9E-8B3D-4E6A-9F21-7D5C3B8A1E40",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "4.99",
+      "familyShareable" : false,
+      "internalID" : "6740000001",
+      "localizations" : [
+        {
+          "description" : "Effects, all looks, recording, PiP and more",
+          "displayName" : "Lumen Pro",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.jeangalea.lumen.pro",
+      "referenceName" : "Lumen Pro",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}
