@@ -1,3 +1,4 @@
+import QuartzCore
 import CoreMedia
 import CoreVideo
 import os
@@ -17,6 +18,8 @@ final class FrameBox: @unchecked Sendable {
     private struct State {
         var buffer: CVPixelBuffer?
         var time: CMTime = .invalid
+        /// Host time the frame reached the app, to split the delay between the card and Lumen.
+        var arrival: CFTimeInterval = 0
         var generation: UInt64 = 0
         var counters = Counters()
         var observer: (@Sendable () -> Void)?
@@ -30,6 +33,7 @@ final class FrameBox: @unchecked Sendable {
         let (sink, observer) = state.withLock {
             $0.buffer = buffer
             $0.time = time
+            $0.arrival = CACurrentMediaTime()
             $0.generation &+= 1
             $0.counters.delivered &+= 1
             return ($0.sink, $0.observer)
@@ -59,8 +63,8 @@ final class FrameBox: @unchecked Sendable {
         state.withLock { $0.sink = sink }
     }
 
-    func latest() -> (buffer: CVPixelBuffer?, generation: UInt64, time: CMTime) {
-        state.withLock { ($0.buffer, $0.generation, $0.time) }
+    func latest() -> (buffer: CVPixelBuffer?, generation: UInt64, time: CMTime, arrival: CFTimeInterval) {
+        state.withLock { ($0.buffer, $0.generation, $0.time, $0.arrival) }
     }
 
     var counters: Counters {

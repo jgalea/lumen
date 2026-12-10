@@ -296,6 +296,7 @@ struct ContentView: View {
             return
         }
         var previous = (counters: capture.frames.counters, presented: renderer?.presented ?? 0, at: Date())
+        let droppedAtStart = previous.counters.dropped
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(1))
             let now = (counters: capture.frames.counters, presented: renderer?.presented ?? 0, at: Date())
@@ -303,8 +304,9 @@ struct ContentView: View {
             stats = Stats(
                 inputFPS: Double(now.counters.delivered &- previous.counters.delivered) / seconds,
                 outputFPS: Double(now.presented &- previous.presented) / seconds,
-                dropped: now.counters.dropped,
-                latencyMS: renderer?.latency.map { $0 * 1000 })
+                dropped: now.counters.dropped &- droppedAtStart,
+                latencyMS: renderer?.latency.map { $0 * 1000 },
+                appLatencyMS: renderer?.appLatency.map { $0 * 1000 })
             previous = now
         }
     }
@@ -370,6 +372,7 @@ struct Stats: Equatable {
     var outputFPS: Double
     var dropped: UInt64
     var latencyMS: Double?
+    var appLatencyMS: Double?
 }
 
 /// Recording timer, freeze and zoom indicators, and the stats readout. Visible even when the controls are hidden.
@@ -428,6 +431,7 @@ struct StatusBadges: View {
 
     private func statsLine(_ stats: Stats) -> String {
         let latency = stats.latencyMS.map { String(format: "%.0f ms", $0) } ?? "–"
-        return "Dropped \(stats.dropped) · Delay \(latency)"
+        let app = stats.appLatencyMS.map { String(format: " (Lumen %.1f ms)", $0) } ?? ""
+        return "Dropped \(stats.dropped) · Delay \(latency)\(app)"
     }
 }

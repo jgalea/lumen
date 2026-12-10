@@ -81,6 +81,8 @@ final class Renderer: NSObject, MTKViewDelegate {
     /// Frames presented since launch, and the capture-to-screen delay of the latest one in seconds.
     private(set) var presented: UInt64 = 0
     private(set) var latency: Double?
+    /// The part of the delay spent inside Lumen, from the frame reaching the app to it being drawn.
+    private(set) var appLatency: Double?
 
     #if canImport(MetalFX)
     private var scaler: MTLFXSpatialScaler?
@@ -160,7 +162,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     func draw(in view: MTKView) {
-        let (buffer, generation, time) = frames.latest()
+        let (buffer, generation, time, arrival) = frames.latest()
         let sizeChanged = view.drawableSize != lastDrawableSize
         let content = frames.bars.content
         if content != lastContent {
@@ -186,12 +188,15 @@ final class Renderer: NSObject, MTKViewDelegate {
                     textureFailures &+= 1
                     log.error("Texture conversion failed (\(self.textureFailures)) for \(CVPixelBufferGetWidth(buffer))x\(CVPixelBufferGetHeight(buffer)) format \(CVPixelBufferGetPixelFormatType(buffer))")
                 }
-                latency = time.isValid ? max(0, CACurrentMediaTime() - time.seconds) : nil
+                let now = CACurrentMediaTime()
+                latency = time.isValid ? max(0, now - time.seconds) : nil
+                appLatency = arrival > 0 ? max(0, now - arrival) : nil
             } else {
                 lastTexture = nil
                 lastChroma = nil
                 lastCVTextures = []
                 latency = nil
+                appLatency = nil
             }
         }
 
