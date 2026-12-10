@@ -54,6 +54,8 @@ final class AudioPassthrough {
     @ObservationIgnored private var routeObserver: NSObjectProtocol?
     @ObservationIgnored private var source: CaptureSource?
     @ObservationIgnored private var restarting = false
+    /// Bumped by every start and stop, so a start still waiting for permission gives way to a later call.
+    @ObservationIgnored private var request = 0
     @ObservationIgnored private let sink = OSAllocatedUnfairLock<Sink?>(initialState: nil)
 
     init() {
@@ -104,8 +106,10 @@ final class AudioPassthrough {
     /// The Mac needs the card's video device to find its audio; the iPad routes whichever USB audio input is plugged in.
     func start(for source: CaptureSource? = nil) async {
         guard !isRunning else { return }
+        request += 1
+        let ticket = request
         self.source = source
-        guard await AVAudioApplication.requestRecordPermission() else { return }
+        guard await AVAudioApplication.requestRecordPermission(), ticket == request, !isRunning else { return }
 
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
@@ -153,6 +157,7 @@ final class AudioPassthrough {
     }
 
     private func stop(deactivating: Bool) {
+        request += 1
         guard isRunning else { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()

@@ -55,6 +55,8 @@ struct ContentView: View {
 
     private var isLive: Bool { capture.status == .running || capture.status == .demo }
 
+    private var liveSource: CaptureSource? { capture.status == .running ? capture.source : nil }
+
     private var videoSuspended: Bool {
         #if DEBUG
         // Background QA launches the app hidden; this keeps the picture drawing so a capture of the window shows it.
@@ -182,7 +184,6 @@ struct ContentView: View {
             await store.start()
             applyLaunchOptions()
             await capture.start()
-            await syncAudio()
             scheduleHide()
         }
         .task(id: settings.showStats) { await pollStats() }
@@ -233,6 +234,10 @@ struct ContentView: View {
                 frozen = false
                 resetZoom()
             }
+        }
+        // The one trigger for the card's audio: a card coming or going, or another card with its own audio device.
+        .onChange(of: liveSource) {
+            audio.stop()
             Task { await syncAudio() }
         }
         .onChange(of: capture.activeMode) {
@@ -252,12 +257,6 @@ struct ContentView: View {
                 if recorder != nil { stopRecording() }
                 if !pip.isActive { audio.stop() }
             }
-        }
-        #else
-        // Another card brings its own audio device.
-        .onChange(of: capture.source) {
-            audio.stop()
-            Task { await syncAudio() }
         }
         #endif
         .animation(.easeInOut(duration: 0.2), value: controlsVisible)
