@@ -342,11 +342,14 @@ final class CaptureManager: NSObject {
         modes.filter { $0.width == 1920 && $0.height == 1080 }.max { $0.fps < $1.fps } ?? modes.first
     }
 
-    /// The smallest mode at the highest frame rate among those of 720p or larger, since less data crosses USB.
+    /// The highest frame rate among modes of 720p or larger. A card that sends 1080p at 50 fps or more keeps 1080p:
+    /// on one, 720p arrived no sooner and only cost sharpness. Slower cards get the smallest mode, since less data crosses USB.
     nonisolated static func lowestLatencyMode(in modes: [VideoMode]) -> VideoMode? {
         let usable = modes.filter { $0.width >= 1280 && $0.height >= 720 }
         guard let fps = usable.map(\.fps).max() else { return preferredMode(in: modes) }
-        return usable.filter { $0.fps == fps }.min { $0.width * $0.height < $1.width * $1.height }
+        let fastest = usable.filter { $0.fps == fps }
+        return fastest.first { $0.width == 1920 && $0.height == 1080 && $0.fps >= 50 }
+            ?? fastest.min { $0.width * $0.height < $1.width * $1.height }
     }
 }
 

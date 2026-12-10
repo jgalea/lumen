@@ -4,8 +4,13 @@ import XCTest
 final class GameModeTests: XCTestCase {
     private func mode(_ w: Int32, _ h: Int32, _ fps: Double) -> VideoMode { VideoMode(width: w, height: h, fps: fps) }
 
-    func testLowestLatencyPicksSmallestOfTheFastestUsableModes() {
+    func testLowestLatencyKeeps1080pWhenItRunsAtTheFastestRate() {
         let modes = [mode(1920, 1080, 60), mode(1280, 720, 60), mode(640, 480, 60), mode(1280, 720, 30), mode(1920, 1080, 30)]
+        XCTAssertEqual(CaptureManager.lowestLatencyMode(in: modes), mode(1920, 1080, 60))
+    }
+
+    func testLowestLatencyDropsBelow1080pWhen1080pIsSlower() {
+        let modes = [mode(1920, 1080, 30), mode(1280, 720, 60), mode(1600, 900, 60)]
         XCTAssertEqual(CaptureManager.lowestLatencyMode(in: modes), mode(1280, 720, 60))
     }
 

@@ -109,7 +109,9 @@ struct ContentView: View {
                 Color.white.opacity(0.5).ignoresSafeArea().allowsHitTesting(false)
             }
 
-            StatusBadges(recordingSince: recordingSince, frozen: frozen, zoom: zoom, gameMode: settings.gameMode,
+            // The Game Mode badge goes with the controls, so nothing sits over the picture while playing.
+            StatusBadges(recordingSince: recordingSince, frozen: frozen, zoom: zoom,
+                         gameMode: settings.gameMode && (controlsVisible || settings.keepControlsVisible),
                          external: externalConnected, stats: settings.showStats ? stats : nil)
 
             if controlsVisible || settings.keepControlsVisible {
