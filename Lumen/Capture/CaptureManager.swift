@@ -162,7 +162,11 @@ final class CaptureManager: NSObject {
     }
 
     private func startDemo() {
-        guard demo == nil else { return }
+        // A permission check can land after the pattern started; the pattern still owns the screen.
+        guard demo == nil else {
+            status = .demo
+            return
+        }
         let source = TestPatternSource(frames: frames)
         source.start()
         demo = source
