@@ -129,6 +129,7 @@ final class DisplaySettings {
         var audioDelay: Float = 0
         var keepControlsVisible = false
         var showStats = false
+        var gameMode = false
         var savedLooks: [SavedLook] = []
 
         init() {}
@@ -150,6 +151,7 @@ final class DisplaySettings {
             audioDelay = (try? c.decodeIfPresent(Float.self, forKey: .audioDelay)) ?? d.audioDelay
             keepControlsVisible = (try? c.decodeIfPresent(Bool.self, forKey: .keepControlsVisible)) ?? d.keepControlsVisible
             showStats = (try? c.decodeIfPresent(Bool.self, forKey: .showStats)) ?? d.showStats
+            gameMode = (try? c.decodeIfPresent(Bool.self, forKey: .gameMode)) ?? d.gameMode
             savedLooks = (try? c.decodeIfPresent([SavedLook].self, forKey: .savedLooks)) ?? d.savedLooks
         }
     }
@@ -165,6 +167,8 @@ final class DisplaySettings {
     var audioDelay: Float { didSet { save() } }
     var keepControlsVisible: Bool { didSet { save() } }
     var showStats: Bool { didSet { save() } }
+    /// Skips upscaling and the audio delay and prefers the quickest capture format, keeping the saved values.
+    var gameMode: Bool { didSet { save() } }
     var savedLooks: [SavedLook] { didSet { save() } }
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -182,6 +186,7 @@ final class DisplaySettings {
         audioDelay = s.audioDelay
         keepControlsVisible = s.keepControlsVisible
         showStats = s.showStats
+        gameMode = s.gameMode
         savedLooks = s.savedLooks
     }
 
@@ -214,6 +219,7 @@ final class DisplaySettings {
         s.audioDelay = audioDelay
         s.keepControlsVisible = keepControlsVisible
         s.showStats = showStats
+        s.gameMode = gameMode
         s.savedLooks = savedLooks
         if let data = try? JSONEncoder().encode(s) { defaults.set(data, forKey: Self.key) }
     }

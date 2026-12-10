@@ -21,6 +21,7 @@ struct ContentView: View {
     @State private var recorder: Recorder?
     @State private var recordingSince: Date?
     @State private var stats: Stats?
+    @State private var noSignal = false
 
     @Environment(\.scenePhase) private var scenePhase
 
@@ -45,11 +46,15 @@ struct ContentView: View {
                 EmptyStateView(status: capture.status, startDemo: { capture.demoEnabled = true })
             }
 
+            if noSignal {
+                NoSignalView().transition(.opacity)
+            }
+
             if flash {
                 Color.white.opacity(0.5).ignoresSafeArea().allowsHitTesting(false)
             }
 
-            StatusBadges(recordingSince: recordingSince, frozen: frozen, zoom: zoom,
+            StatusBadges(recordingSince: recordingSince, frozen: frozen, zoom: zoom, gameMode: settings.gameMode,
                          stats: settings.showStats ? stats : nil)
 
             if controlsVisible || settings.keepControlsVisible {
@@ -100,10 +105,12 @@ struct ContentView: View {
             scheduleHide()
         }
         .task(id: settings.showStats) { await pollStats() }
+        .task { await watchSignal() }
         .onChange(of: settings.audioEnabled) { Task { await syncAudio() } }
         .onChange(of: settings.volume) { audio.volume = settings.volume }
-        .onChange(of: settings.look.upscale, initial: true) { capture.prefersRGB = settings.look.upscale }
-        .onChange(of: settings.audioDelay) { audio.delay = settings.audioDelay }
+        .onChange(of: wantsUpscale, initial: true) { capture.prefersRGB = wantsUpscale }
+        .onChange(of: settings.gameMode, initial: true) { capture.prefersLowLatency = settings.gameMode }
+        .onChange(of: effectiveAudioDelay) { audio.delay = effectiveAudioDelay }
         .onChange(of: capture.status) {
             if !isLive {
                 if recorder != nil { stopRecording() }
@@ -127,10 +134,16 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.2), value: controlsVisible)
         .animation(.easeInOut(duration: 0.2), value: toast)
         .animation(.easeOut(duration: 0.25), value: flash)
+        .animation(.easeInOut(duration: 0.25), value: noSignal)
     }
 
+    private var wantsUpscale: Bool { settings.look.upscale && !settings.gameMode }
+    private var effectiveAudioDelay: Float { settings.gameMode ? 0 : settings.audioDelay }
+
     private var renderConfig: RenderConfig {
-        RenderConfig(look: settings.look, luminance: min(settings.luminance, maxLuminance),
+        var look = settings.look
+        look.upscale = wantsUpscale
+        return RenderConfig(look: look, luminance: min(settings.luminance, maxLuminance),
                      flipHorizontal: settings.flipHorizontal, flipVertical: settings.flipVertical,
                      zoom: zoom, pan: pan, frozen: frozen)
     }
@@ -283,10 +296,21 @@ struct ContentView: View {
         let wanted = settings.audioEnabled && capture.status == .running
         if wanted {
             audio.volume = settings.volume
-            audio.delay = settings.audioDelay
+            audio.delay = effectiveAudioDelay
             await audio.start()
         } else {
             audio.stop()
+        }
+    }
+
+    private func watchSignal() async {
+        while !Task.isCancelled {
+            var missing = capture.status == .running && capture.frames.signal.noPicture()
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-LumenForceNoSignal") { missing = isLive }
+            #endif
+            if missing != noSignal { noSignal = missing }
+            try? await Task.sleep(for: .milliseconds(250))
         }
     }
 
@@ -324,6 +348,10 @@ struct ContentView: View {
                 show(settings.look.scaleMode.label)
             },
             toggleStats: { settings.showStats.toggle() },
+            toggleGameMode: {
+                settings.gameMode.toggle()
+                show(settings.gameMode ? "Game Mode on" : "Game Mode off")
+            },
             resetZoom: resetZoom,
             brighter: { settings.luminance = min(settings.luminance + 0.05, maxLuminance) },
             dimmer: { settings.luminance = max(settings.luminance - 0.05, 0.05) },
@@ -339,7 +367,7 @@ struct ContentView: View {
         let presets = (defaults.string(forKey: "LumenPreset") ?? "").split(separator: ",").map(String.init)
         for preset in presets {
             switch preset {
-            case "neutral": settings.look = Look(); settings.luminance = 1; settings.flipHorizontal = false; settings.flipVertical = false; settings.showStats = false
+            case "neutral": settings.look = Look(); settings.luminance = 1; settings.flipHorizontal = false; settings.flipVertical = false; settings.showStats = false; settings.gameMode = false
             case "retro": settings.look.retro.enabled = true; settings.look.scaleMode = .integer
             case "lcd": settings.look.lcd.enabled = true; settings.look.scaleMode = .integer
             case "picture": settings.look.picture = PictureAdjustment(brightness: 0.05, contrast: 1.3, saturation: 0, hue: 0, gamma: 1)
@@ -350,6 +378,7 @@ struct ContentView: View {
             case "mirror": settings.flipHorizontal = true
             case "zoom": zoom = 2.5; pan = CGPoint(x: 0.2, y: 0.1)
             case "stats": settings.showStats = true
+            case "game": settings.gameMode = true
             case "freeze": frozen = true
             default: break
             }
@@ -380,6 +409,7 @@ struct StatusBadges: View {
     let recordingSince: Date?
     let frozen: Bool
     let zoom: CGFloat
+    let gameMode: Bool
     let stats: Stats?
 
     var body: some View {
@@ -395,6 +425,9 @@ struct StatusBadges: View {
                 }
                 if frozen {
                     badge { Image(systemName: "pause.fill"); Text("Frozen") }
+                }
+                if gameMode {
+                    badge { Image(systemName: "bolt.fill"); Text("Game Mode") }
                 }
                 if zoom > 1.01 {
                     badge { Image(systemName: "plus.magnifyingglass"); Text(String(format: "%.1f×", zoom)) }

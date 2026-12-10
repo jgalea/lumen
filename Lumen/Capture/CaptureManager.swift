@@ -31,6 +31,13 @@ final class CaptureManager: NSObject {
     var prefersRGB = false {
         didSet { if prefersRGB != oldValue { applyPixelFormat() } }
     }
+    /// Game Mode picks the format that reaches the screen soonest, unless the user chose one by hand.
+    var prefersLowLatency = false {
+        didSet {
+            guard prefersLowLatency != oldValue, !userPickedMode, let device else { return }
+            if let best = preferredMode { apply(best, to: device) }
+        }
+    }
     var demoEnabled = false {
         didSet { Task { await refresh() } }
     }
@@ -42,6 +49,7 @@ final class CaptureManager: NSObject {
     @ObservationIgnored private let queue = DispatchQueue(label: "lumen.capture", qos: .userInteractive)
     @ObservationIgnored private var device: AVCaptureDevice?
     @ObservationIgnored private var demo: TestPatternSource?
+    @ObservationIgnored private var userPickedMode = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     override init() {
@@ -75,13 +83,19 @@ final class CaptureManager: NSObject {
 
     func select(_ mode: VideoMode) {
         guard let device else { return }
+        userPickedMode = true
         apply(mode, to: device)
+    }
+
+    private var preferredMode: VideoMode? {
+        prefersLowLatency ? Self.lowestLatencyMode(in: modes) : Self.preferredMode(in: modes)
     }
 
     private func refresh() async {
         if demoEnabled {
             stopSession()
             startDemo()
+            status = .demo
             return
         }
         stopDemo()
@@ -116,11 +130,13 @@ final class CaptureManager: NSObject {
         session.commitConfiguration()
         applyPixelFormat()
         frames.bars.reset()
+        frames.signal.reset()
+        userPickedMode = false
 
         device = newDevice
         deviceName = newDevice.localizedName
         modes = Self.modes(for: newDevice)
-        if let best = Self.preferredMode(in: modes) { apply(best, to: newDevice) }
+        if let best = preferredMode { apply(best, to: newDevice) }
 
         let running = session
         queue.async { running.startRunning() }
@@ -142,6 +158,7 @@ final class CaptureManager: NSObject {
             device.activeVideoMaxFrameDuration = duration
             device.unlockForConfiguration()
             frames.bars.reset()
+            frames.signal.reset()
             activeMode = mode
         } catch {
             activeMode = nil
@@ -195,6 +212,13 @@ final class CaptureManager: NSObject {
     nonisolated static func preferredMode(in modes: [VideoMode]) -> VideoMode? {
         modes.filter { $0.width == 1920 && $0.height == 1080 }.max { $0.fps < $1.fps } ?? modes.first
     }
+
+    /// The smallest mode at the highest frame rate among those of 720p or larger, since less data crosses USB.
+    nonisolated static func lowestLatencyMode(in modes: [VideoMode]) -> VideoMode? {
+        let usable = modes.filter { $0.width >= 1280 && $0.height >= 720 }
+        guard let fps = usable.map(\.fps).max() else { return preferredMode(in: modes) }
+        return usable.filter { $0.fps == fps }.min { $0.width * $0.height < $1.width * $1.height }
+    }
 }
 
 extension CaptureManager: AVCaptureVideoDataOutputSampleBufferDelegate {
@@ -202,6 +226,7 @@ extension CaptureManager: AVCaptureVideoDataOutputSampleBufferDelegate {
         guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         frames.put(buffer, time: CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
         frames.bars.offer(buffer)
+        frames.signal.offer(buffer)
     }
 
     nonisolated func captureOutput(_ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {

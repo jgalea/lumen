@@ -35,6 +35,12 @@ struct SettingsView: View {
             Form {
                 looksSection
 
+                Section {
+                    Toggle("Game Mode", isOn: $settings.gameMode)
+                } footer: {
+                    Text("Skips upscaling and the audio delay, and picks the capture format with the least delay. Your saved settings come back when it's off.")
+                }
+
                 Section("Display") {
                     Picker("Scaling", selection: $settings.look.scaleMode) {
                         ForEach(ScaleMode.allCases) { Text($0.label).tag($0) }
@@ -46,7 +52,7 @@ struct SettingsView: View {
                     LabeledSlider("Overscan crop", value: $settings.look.crop, range: 0...Float(Framing.maxCrop), format: percent)
                     Toggle("Sharp pixels", isOn: $settings.look.sharpPixels)
                     Toggle("Upscale to screen resolution", isOn: $settings.look.upscale)
-                        .disabled(!upscaleSupported)
+                        .disabled(!upscaleSupported || settings.gameMode)
                     if !upscaleSupported {
                         Text("Upscaling needs an iPad with MetalFX support.")
                             .font(.footnote).foregroundStyle(.secondary)
@@ -103,7 +109,7 @@ struct SettingsView: View {
                     LabeledSlider("Volume", value: $settings.volume, range: 0...1, format: percent)
                         .disabled(!settings.audioEnabled)
                     LabeledSlider("Audio delay", value: $settings.audioDelay, range: 0...300, format: { "\(Int($0.rounded())) ms" })
-                        .disabled(!settings.audioEnabled)
+                        .disabled(!settings.audioEnabled || settings.gameMode)
                 } header: {
                     Text("Audio")
                 } footer: {
