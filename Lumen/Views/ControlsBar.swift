@@ -12,6 +12,7 @@ struct ControlsBar: View {
     let onFreeze: () -> Void
     let onPictureInPicture: () -> Void
     let onSettings: () -> Void
+    @Environment(Store.self) private var store
 
     private var isLive: Bool { capture.status == .running || capture.status == .demo }
 
@@ -81,8 +82,11 @@ struct ControlsBar: View {
                     Button("Screenshot", systemImage: "camera.fill", action: onSnapshot)
                         .disabled(!isLive)
                     if PictureInPicture.isSupported {
-                        Button(pipLabel, systemImage: pip.isActive ? "pip.exit" : "pip.enter", action: onPictureInPicture)
-                            .disabled(!canUsePictureInPicture)
+                        Button(action: onPictureInPicture) {
+                            Label(pipLabel, systemImage: pip.isActive ? "pip.exit" : "pip.enter")
+                            if !store.isPro { Text("Lumen Pro") }
+                        }
+                        .disabled(!canUsePictureInPicture)
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -99,6 +103,7 @@ struct ControlsBar: View {
                 if PictureInPicture.isSupported {
                     barButton(pip.isActive ? "pip.exit" : "pip.enter", label: pipLabel, action: onPictureInPicture)
                         .disabled(!canUsePictureInPicture)
+                        .proGated(.pictureInPicture, badge: true)
                 }
             }
             barButton("slider.horizontal.3", label: "Settings", action: onSettings)
@@ -112,6 +117,7 @@ struct ControlsBar: View {
         barButton(isRecording ? "stop.circle.fill" : "record.circle", label: isRecording ? "Stop recording" : "Record",
                   tint: isRecording ? .red : nil, action: onRecord)
             .disabled(!isLive && !isRecording)
+            .proGated(.recording, badge: true)
     }
 
     private var pipLabel: String { pip.isActive ? "Exit Picture in Picture" : "Picture in Picture" }
@@ -172,7 +178,7 @@ struct EmptyStateView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 460)
-            if status == .waitingForDevice {
+            if status == .waitingForDevice || status == .denied {
                 Button("Show Test Pattern", action: startDemo)
                     .buttonStyle(.bordered)
                     .padding(.top, 8)

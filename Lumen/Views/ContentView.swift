@@ -8,6 +8,7 @@ struct ContentView: View {
     @State private var pip: PictureInPicture
     @State private var controlsVisible = true
     @State private var showSettings = false
+    @State private var paywall: ProFeature?
     @State private var toast: String?
     @State private var hideTask: Task<Void, Never>?
     @State private var flash = false
@@ -25,6 +26,7 @@ struct ContentView: View {
     @State private var noSignal = false
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(Store.self) private var store
     private let external = ExternalDisplay.shared
 
     init() {
@@ -120,7 +122,9 @@ struct ContentView: View {
                          upscaleSupported: renderer?.upscaleSupported ?? false,
                          maxLuminance: maxLuminance)
         }
+        .paywall($paywall)
         .task {
+            await store.start()
             applyLaunchOptions()
             await capture.start()
             await syncAudio()
@@ -131,6 +135,16 @@ struct ContentView: View {
         .onAppear { external.frames = capture.frames }
         .onChange(of: renderConfig, initial: true) { external.config = renderConfig }
         .onChange(of: isLive, initial: true) { external.isLive = isLive }
+        .onChange(of: store.isPro, initial: true) {
+            external.isPro = store.isPro
+            if !store.isPro {
+                if pip.isActive { pip.stop() }
+                if recorder != nil { stopRecording() }
+            }
+        }
+        .onChange(of: external.isConnected) {
+            if external.isConnected, !store.isPro { paywall = .externalDisplay }
+        }
         .onChange(of: pip.isActive) { audio.holdsSession = pip.isActive }
         .onChange(of: settings.audioEnabled) { Task { await syncAudio() } }
         .onChange(of: settings.volume) { audio.volume = settings.volume }
@@ -169,7 +183,7 @@ struct ContentView: View {
     private var effectiveAudioDelay: Float { settings.gameMode ? 0 : settings.audioDelay }
 
     private var renderConfig: RenderConfig {
-        var look = settings.look
+        var look = settings.look.allowed(isPro: store.isPro)
         look.upscale = wantsUpscale
         return RenderConfig(look: look, luminance: min(settings.luminance, maxLuminance),
                      flipHorizontal: settings.flipHorizontal, flipVertical: settings.flipVertical,
@@ -254,10 +268,17 @@ struct ContentView: View {
         }
     }
 
+    /// Opens the paywall when the feature needs Lumen Pro.
+    private func unlocked(_ feature: ProFeature) -> Bool {
+        if store.isPro { return true }
+        paywall = feature
+        return false
+    }
+
     private func togglePictureInPicture() {
         if pip.isActive {
             pip.stop()
-        } else if isLive, pip.isPossible {
+        } else if unlocked(.pictureInPicture), isLive, pip.isPossible {
             // PiP needs an active playback session before it starts, even with the card's sound muted.
             audio.holdsSession = true
             pip.start()
@@ -292,7 +313,11 @@ struct ContentView: View {
     // MARK: Recording
 
     private func toggleRecording() {
-        if recorder != nil { stopRecording() } else { startRecording() }
+        if recorder != nil {
+            stopRecording()
+        } else if unlocked(.recording) {
+            startRecording()
+        }
     }
 
     private func startRecording() {
@@ -405,6 +430,7 @@ struct ContentView: View {
         if defaults.bool(forKey: "LumenDemo") { capture.demoEnabled = true }
         let presets = (defaults.string(forKey: "LumenPreset") ?? "").split(separator: ",").map(String.init)
         for preset in presets {
+            if let feature = ProFeature.required(forPreset: preset), !unlocked(feature) { continue }
             switch preset {
             case "neutral": settings.look = Look(); settings.luminance = 1; settings.flipHorizontal = false; settings.flipVertical = false; settings.showStats = false; settings.gameMode = false
             case "retro": settings.look.retro.enabled = true; settings.look.scaleMode = .integer
@@ -442,8 +468,14 @@ struct ContentView: View {
             }
         }
         if defaults.bool(forKey: "LumenShowSettings") { showSettings = true }
+        #if DEBUG
+        if defaults.bool(forKey: "LumenLandscape") {
+            let scene = UIApplication.shared.connectedScenes.first { $0.session.role == .windowApplication } as? UIWindowScene
+            scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+        }
+        #endif
         let recordSeconds = defaults.double(forKey: "LumenRecordSeconds")
-        if recordSeconds > 0 {
+        if recordSeconds > 0, unlocked(.recording) {
             Task {
                 try? await Task.sleep(for: .seconds(1))
                 startRecording()

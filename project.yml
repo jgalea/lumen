@@ -8,8 +8,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.10"
-    MARKETING_VERSION: "1.1.0"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "1.2.0"
+    CURRENT_PROJECT_VERSION: "3"
     TARGETED_DEVICE_FAMILY: "2"
 targets:
   Lumen:
@@ -25,6 +25,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        ITSAppUsesNonExemptEncryption: false
         UIRequiresFullScreen: false
         UIBackgroundModes:
           - audio
@@ -50,6 +51,9 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jeangalea.lumen
+        TARGETED_DEVICE_FAMILY: "2"
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
   LumenTests:
@@ -58,6 +62,8 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: LumenTests
+      - path: Config/Lumen.storekit
+        buildPhase: resources
     dependencies:
       - target: Lumen
     configFiles:
@@ -72,6 +78,8 @@ schemes:
       targets:
         Lumen: all
         LumenTests: [test]
+    run:
+      storeKitConfiguration: Config/Lumen.storekit
     test:
       targets:
         - LumenTests

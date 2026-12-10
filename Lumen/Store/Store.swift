@@ -1,0 +1,112 @@
+import Foundation
+import Observation
+import StoreKit
+
+/// The Lumen Pro unlock. Ownership comes from StoreKit's verified entitlements each launch; nothing else is stored.
+@Observable
+@MainActor
+final class Store {
+    static let proID = "com.jeangalea.lumen.pro"
+
+    private(set) var product: Product?
+    private(set) var isPro: Bool
+    private(set) var isLoadingProduct = false
+    private(set) var isWorking = false
+    /// Shown on the paywall after a purchase or restore that didn't unlock Pro.
+    private(set) var message: String?
+
+    @ObservationIgnored private let forcePro: Bool
+    @ObservationIgnored private var updates: Task<Void, Never>?
+
+    init(forcePro: Bool = Store.launchForcesPro) {
+        self.forcePro = forcePro
+        isPro = forcePro
+        updates = Task { [weak self] in
+            for await result in Transaction.updates {
+                if case .verified(let transaction) = result { await transaction.finish() }
+                await self?.refreshEntitlements()
+            }
+        }
+    }
+
+    deinit {
+        updates?.cancel()
+    }
+
+    /// `-LumenPro YES` unlocks everything in debug builds, for screenshots and tests.
+    nonisolated static var launchForcesPro: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: "LumenPro")
+        #else
+        false
+        #endif
+    }
+
+    nonisolated static func grantsPro(_ result: VerificationResult<Transaction>) -> Bool {
+        guard case .verified(let transaction) = result else { return false }
+        return transaction.productID == proID && transaction.revocationDate == nil
+    }
+
+    func start() async {
+        await refreshEntitlements()
+        Task { await loadProduct() }
+    }
+
+    func refreshEntitlements() async {
+        var owned = false
+        for await result in Transaction.currentEntitlements where Self.grantsPro(result) {
+            owned = true
+        }
+        isPro = forcePro || owned
+    }
+
+    func loadProduct() async {
+        guard product == nil, !isLoadingProduct else { return }
+        isLoadingProduct = true
+        defer { isLoadingProduct = false }
+        product = try? await Product.products(for: [Self.proID]).first
+    }
+
+    func purchase(_ buy: (Product) async throws -> Product.PurchaseResult) async {
+        guard let product, !isWorking else { return }
+        isWorking = true
+        message = nil
+        defer { isWorking = false }
+        do {
+            switch try await buy(product) {
+            case .success(let result):
+                if case .verified(let transaction) = result {
+                    await transaction.finish()
+                } else {
+                    message = "The App Store couldn't confirm this purchase. Try Restore Purchase."
+                }
+                await refreshEntitlements()
+            case .pending:
+                message = "Waiting for approval. Lumen Pro unlocks as soon as the purchase is approved."
+            case .userCancelled:
+                break
+            @unknown default:
+                break
+            }
+        } catch {
+            message = "The purchase didn't go through. Check your connection and try again."
+        }
+    }
+
+    func restore() async {
+        guard !isWorking else { return }
+        isWorking = true
+        message = nil
+        defer { isWorking = false }
+        do {
+            try await AppStore.sync()
+        } catch StoreKitError.userCancelled {
+            return
+        } catch {
+            message = "Couldn't reach the App Store. Check your connection and try again."
+            return
+        }
+        await refreshEntitlements()
+        if !isPro { message = "No Lumen Pro purchase was found for this Apple Account." }
+    }
+}

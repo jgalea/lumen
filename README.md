@@ -35,6 +35,10 @@ An iPad monitor for USB-C HDMI capture cards. Plug in a card, connect a console,
 - Troubleshooting help when the card is connected but sends no picture
 - Built-in test pattern
 
+## Lumen Pro
+
+The monitor itself is free. A one-time Lumen Pro purchase adds the CRT, composite and LCD effects, every built-in look, saved looks, recording, Picture in Picture and external display output.
+
 ## Keyboard
 
 | Key | Action |
@@ -62,4 +66,4 @@ open Lumen.xcodeproj
 
 To build for a device, create `Config/Local.xcconfig` with your team: `DEVELOPMENT_TEAM = YOURTEAMID`.
 
-To run without a capture card, launch with `-LumenDemo YES` for the test pattern. `-LumenPreset` takes a comma-separated list (`retro`, `lcd`, `aspect43`, `crop`, `mirror`, `zoom`, `stats`, `game`, `freeze`, `dim`, `fill`, `picture`, `neutral`, `aperture`, `slot`, `shadow`, `composite`, `handheldcolors`, `arcade`, `livingroom`, `colourhandheld`, `pip`), and `-LumenRecordSeconds 3` records a short clip on launch.
+To run without a capture card, launch with `-LumenDemo YES` for the test pattern. `-LumenPreset` takes a comma-separated list (`retro`, `lcd`, `aspect43`, `crop`, `mirror`, `zoom`, `stats`, `game`, `freeze`, `dim`, `fill`, `picture`, `neutral`, `aperture`, `slot`, `shadow`, `composite`, `handheldcolors`, `arcade`, `livingroom`, `colourhandheld`, `pip`), and `-LumenRecordSeconds 3` records a short clip on launch. Debug builds take `-LumenPro YES` to unlock Pro without a purchase, and `-LumenLandscape YES` to turn to landscape when the app runs full screen. Running from Xcode uses `Config/Lumen.storekit`, so purchases work in the simulator without App Store Connect.

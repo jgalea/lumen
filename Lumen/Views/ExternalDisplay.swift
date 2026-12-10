@@ -11,6 +11,7 @@ final class ExternalDisplay {
     var frames: FrameBox?
     var config = RenderConfig()
     var isLive = false
+    var isPro = false
     fileprivate(set) var isConnected = false
 }
 
@@ -62,7 +63,11 @@ struct ExternalDisplayView: View {
     var body: some View {
         ZStack {
             Color.black
-            if display.isLive, let renderer {
+            if !display.isPro {
+                Text("Lumen Pro shows the picture on this display.")
+                    .font(.title2)
+                    .foregroundStyle(.secondary)
+            } else if display.isLive, let renderer {
                 VideoView(renderer: renderer, config: config, suspended: screen.inBackground)
             }
         }
