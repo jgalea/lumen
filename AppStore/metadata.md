@@ -1,0 +1,98 @@
+# Lumen: App Store metadata
+
+Version 1.2.0 (build 3). Bundle ID `com.jeangalea.lumen`. iPad only, iPadOS 17 or later.
+
+## App name
+
+Lumen: Capture Card Monitor
+
+## Subtitle
+
+HDMI video on your iPad screen
+
+## Promotional text
+
+Plug a USB-C HDMI capture card into your iPad and use it as a monitor for a console, retro handheld, camera or computer.
+
+## Description
+
+Lumen turns an iPad into a monitor for HDMI sources. Plug a USB-C HDMI capture card into the iPad, connect a game console, retro handheld, camera or computer to the card, and the picture fills the screen with its sound on the iPad's speakers.
+
+Lumen works with any iPad with a USB-C port and a USB video class (UVC) capture card. Most USB-C HDMI capture cards are UVC devices and work without drivers.
+
+THE MONITOR
+- Finds the card on its own and reconnects when it's plugged back in
+- Choose the card's resolution and frame rate
+- Plays the card's audio, with volume, a level meter and an audio delay to line sound up with the picture
+- Fit, Fill, Stretch and Pixel Perfect scaling, aspect ratio override and overscan crop
+- Removes black bars, so a 4:3 game sent inside a 16:9 signal fills the screen
+- Pinch to zoom, drag to pan, double-tap to reset
+- Freeze frame, mirror and upside down, for cameras on rigs and teleprompters
+- Brightness, contrast, saturation, hue and gamma
+- Dims below the iPad's lowest brightness, and uses the screen's HDR headroom on iPads that have it
+- MetalFX upscaling to the screen's resolution
+- Game Mode skips upscaling and the audio delay and picks the capture format with the least delay
+- Stats: input and screen frame rate, dropped frames and capture delay
+- Screenshots saved to Photos
+- Troubleshooting help when a card is connected but sends no picture
+- Built-in test pattern
+- Hardware keyboard shortcuts
+- Split View, Slide Over and Stage Manager
+
+LUMEN PRO
+A one-time purchase adds:
+- CRT effect with curvature, scanlines, vignette and aperture grille, slot or shadow mask
+- Composite video softness, and an LCD grid with handheld colours
+- Every built-in look: Retro TV, Handheld LCD, Vivid, Arcade CRT, Living Room TV and Colour Handheld
+- Saving your own looks
+- Video recording in HEVC with the card's sound, saved to Photos
+- Picture in Picture, to keep the picture floating over other apps
+- Full-screen picture on an external display or AirPlay screen, with the controls on the iPad
+
+PRIVACY
+Lumen collects no data. The picture and sound stay on your iPad, and screenshots and recordings go only to your photo library.
+
+## Keywords
+
+uvc,console,retro,crt,scanlines,handheld,camera,viewfinder,external,display,gaming,input,usb-c,pip
+
+## Category
+
+Primary: Photo & Video. Secondary: Utilities.
+
+Why: the app's job is showing and recording a live video feed from consoles and cameras, which is where people browsing for monitor and camera tools look.
+
+## Age rating
+
+Result: 4+.
+
+- Every content question (violence, profanity, mature themes, horror, medical, substances, sexual content, simulated gambling, contests): None
+- Every capability question (parental controls, age assurance, unrestricted web access, user-generated content, messaging, advertising, gambling, loot boxes): No
+
+## In-app purchase
+
+- Type: Non-Consumable
+- Reference name: Lumen Pro
+- Product ID: `com.jeangalea.lumen.pro`
+- Price: USD 4.99 (pick the matching price point; other storefronts follow it)
+- Family Sharing: off (matches `Config/Lumen.storekit`; turn it on in both places if wanted)
+- Display name: Lumen Pro
+- Description: Effects, all looks, recording, PiP and more
+- Review screenshot: the paywall (Settings, Lumen Pro)
+- Review note: Unlocks the retro effects, the extra built-in looks, saved looks, recording, Picture in Picture and external display output. Settings > Lumen Pro shows the purchase and Restore Purchase.
+
+## App Review notes
+
+Lumen is a monitor for USB-C HDMI capture cards. iPadOS presents these cards as external cameras, so Lumen asks for camera access to read the card's video and microphone access to play the card's audio. It does not use the iPad's own cameras or microphone.
+
+To review without a capture card:
+
+1. Open Lumen. Camera access can be allowed or denied.
+2. On the "Connect a capture card" screen, tap Show Test Pattern. The test pattern also has a switch in Settings (slider icon at the top right) under Source > Test pattern.
+3. The test pattern runs at 60 fps through the same picture pipeline as a card, so scaling, zoom, picture adjustments, Game Mode, stats and screenshots all work on it.
+
+Lumen Pro (`com.jeangalea.lumen.pro`, non-consumable): tap the record or Picture in Picture button in the top bar, a look other than Clean, or the CRT or LCD grid effect in Settings, and the Lumen Pro sheet opens with Buy and Restore Purchase. After buying in the sandbox, those features work on the test pattern. Settings > Lumen Pro shows the status and Restore Purchase.
+
+The audio background mode keeps the card's sound playing while the picture is in Picture in Picture over other apps.
+
+Lumen has no accounts, no sign-in and no network features.
