@@ -126,6 +126,16 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var lastYUV: Float = 0
     private var lastCVTextures: [CVMetalTexture] = []
     private var lastContent = BarDetector.full
+    #if os(macOS)
+    private var pacer = FramePacer()
+    #if DEBUG
+    private let pacing = !UserDefaults.standard.bool(forKey: "LumenNoPacer")
+    #else
+    private let pacing = true
+    #endif
+    /// New frames left out to clear a queue in front of the screen.
+    private(set) var skipped: UInt64 = 0
+    #endif
 
     /// The frame currently on screen, so a screenshot of a frozen picture saves what you see.
     private(set) var shownBuffer: CVPixelBuffer?
@@ -259,6 +269,13 @@ final class Renderer: NSObject, MTKViewDelegate {
         // Freezing with nothing on screen yet would hold a black picture, so the first frame always gets through.
         let newFrame = generation != lastGeneration && (!config.frozen || lastTexture == nil)
         guard newFrame || dirty || sizeChanged else { return }
+        #if os(macOS)
+        if newFrame, pacing, !dirty, !sizeChanged, pacer.takeSkip() {
+            lastGeneration = generation
+            skipped &+= 1
+            return
+        }
+        #endif
         lastDrawableSize = view.drawableSize
         dirty = false
 
@@ -287,10 +304,14 @@ final class Renderer: NSObject, MTKViewDelegate {
             }
         }
 
+        let waitStart = CACurrentMediaTime()
         guard let pass = view.currentRenderPassDescriptor,
               let drawable = view.currentDrawable,
               let commands = queue.makeCommandBuffer()
         else { return }
+        #if os(macOS)
+        if newFrame { pacer.drew(waited: CACurrentMediaTime() - waitStart) }
+        #endif
 
         var sampleSource = lastTexture
         var placement = Placement(dest: .zero, uv: .zero)

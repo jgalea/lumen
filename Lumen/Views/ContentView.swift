@@ -590,8 +590,13 @@ struct ContentView: View {
             #if DEBUG
             if UserDefaults.standard.bool(forKey: "LumenLogStats"), let stats {
                 print("LUMENSTATUS \(capture.status) device=\(capture.deviceName ?? "none") interrupted=\(capture.isInterrupted)")
-                print(String(format: "LUMENSTATS %@ in %.0f out %.0f dropped %llu delay %.1f lumen %.2f",
-                             capture.activeMode?.label ?? "-", stats.inputFPS, stats.outputFPS, stats.dropped,
+                #if os(macOS)
+                let skipped = renderer?.skipped ?? 0
+                #else
+                let skipped: UInt64 = 0
+                #endif
+                print(String(format: "LUMENSTATS %@ in %.0f out %.0f dropped %llu skipped %llu delay %.1f lumen %.2f",
+                             capture.activeMode?.label ?? "-", stats.inputFPS, stats.outputFPS, stats.dropped, skipped,
                              stats.latencyMS ?? -1, stats.appLatencyMS ?? -1))
                 // Redirected to a file, stdout is block-buffered; flush so a test can read the lines as they come.
                 fflush(stdout)
