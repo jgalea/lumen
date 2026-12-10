@@ -25,16 +25,21 @@ final class AudioPassthrough {
     }
 
     /// Keeps a playback session active while Picture in Picture is up, even with passthrough off, because PiP needs one.
+    /// It mixes with other apps, so music from elsewhere keeps playing while Lumen is muted.
     var holdsSession = false {
         didSet {
             guard holdsSession != oldValue, !isRunning else { return }
-            let session = AVAudioSession.sharedInstance()
-            if holdsSession {
-                try? session.setCategory(.playback, mode: .moviePlayback)
-                try? session.setActive(true)
-            } else {
-                try? session.setActive(false, options: .notifyOthersOnDeactivation)
-            }
+            applyHeldSession()
+        }
+    }
+
+    private func applyHeldSession() {
+        let session = AVAudioSession.sharedInstance()
+        if holdsSession {
+            try? session.setCategory(.playback, mode: .moviePlayback, options: .mixWithOthers)
+            try? session.setActive(true)
+        } else {
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
 
@@ -123,9 +128,7 @@ final class AudioPassthrough {
         isRunning = false
         inputFormat = nil
         level = 0
-        if deactivating && !holdsSession {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        }
+        if deactivating { applyHeldSession() }
     }
 
     private func applyDelay() {

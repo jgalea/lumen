@@ -19,6 +19,9 @@ final class PictureInPicture: NSObject {
     private let feeder: SampleBufferFeeder
     @ObservationIgnored private var controller: AVPictureInPictureController?
     @ObservationIgnored private var possibleObservation: NSKeyValueObservation?
+    /// Set once the system says PiP is starting; until then a request can still come to nothing.
+    @ObservationIgnored private var confirmed = false
+    @ObservationIgnored private var attempt = 0
     @ObservationIgnored private let log = Logger(subsystem: "com.jeangalea.lumen", category: "pip")
 
     init(frames: FrameBox) {
@@ -44,10 +47,24 @@ final class PictureInPicture: NSObject {
         guard let controller, !isActive else { return }
         beginFeeding()
         controller.startPictureInPicture()
+        attempt &+= 1
+        let attempt = self.attempt
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            self?.abandon(attempt)
+        }
     }
 
     func stop() {
         controller?.stopPictureInPicture()
+        if isActive, !confirmed { finish() }
+    }
+
+    /// The system doesn't always answer a start request, so a request it never confirmed brings the main view back.
+    private func abandon(_ attempt: Int) {
+        guard attempt == self.attempt, isActive, !confirmed, controller?.isPictureInPictureActive != true else { return }
+        log.error("Picture in Picture didn't start")
+        finish()
     }
 
     /// Frames only flow into the layer while PiP is up; the rest of the time it sits empty behind the video.
@@ -66,6 +83,7 @@ final class PictureInPicture: NSObject {
     private func finish() {
         frames.setObserver(nil, for: self)
         feeder.flush()
+        confirmed = false
         isActive = false
     }
 }
@@ -73,7 +91,10 @@ final class PictureInPicture: NSObject {
 extension PictureInPicture: AVPictureInPictureControllerDelegate {
     /// Also covers the system starting PiP by itself, for example when Lumen goes to the background.
     nonisolated func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
-        MainActor.assumeIsolated { beginFeeding() }
+        MainActor.assumeIsolated {
+            confirmed = true
+            beginFeeding()
+        }
     }
 
     nonisolated func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {

@@ -23,6 +23,7 @@ struct ContentView: View {
     @State private var recordingSince: Date?
     @State private var stats: Stats?
     @State private var noSignal = false
+    @State private var wasBackgrounded = false
 
     @Environment(\.scenePhase) private var scenePhase
     private let external = ExternalDisplay.shared
@@ -131,7 +132,11 @@ struct ContentView: View {
         .onAppear { external.frames = capture.frames }
         .onChange(of: renderConfig, initial: true) { external.config = renderConfig }
         .onChange(of: isLive, initial: true) { external.isLive = isLive }
-        .onChange(of: pip.isActive) { audio.holdsSession = pip.isActive }
+        .onChange(of: pip.isActive) {
+            audio.holdsSession = pip.isActive
+            // Closing the floating window while Lumen is out of sight leaves nothing on screen to play for.
+            if !pip.isActive, scenePhase == .background { audio.stop() }
+        }
         .onChange(of: settings.audioEnabled) { Task { await syncAudio() } }
         .onChange(of: settings.volume) { audio.volume = settings.volume }
         .onChange(of: wantsUpscale, initial: true) { capture.prefersRGB = wantsUpscale }
@@ -151,10 +156,13 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                // Coming back to Lumen brings the picture home from its floating window.
-                if pip.isActive { pip.stop() }
+                // Coming back to Lumen brings the picture home from its floating window. Notification Center,
+                // Control Center and system alerts only make Lumen inactive, so they leave PiP alone.
+                if wasBackgrounded, pip.isActive { pip.stop() }
+                wasBackgrounded = false
                 Task { await capture.start(); await syncAudio() }
             } else if phase == .background {
+                wasBackgrounded = true
                 if recorder != nil { stopRecording() }
                 if !pip.isActive { audio.stop() }
             }
