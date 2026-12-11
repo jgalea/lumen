@@ -100,6 +100,32 @@ final class StoreTests: XCTestCase {
         XCTAssertFalse(store.isPro)
     }
 
+    func testPurchaseFromAnotherDeviceUnlocksBeforeTheListCatchesUp() async throws {
+        _ = try await buyOutsideTheStore()
+        let store = Store(forcePro: false, listsPro: { false })
+        await store.refreshEntitlements()
+        XCTAssertTrue(store.isPro)
+    }
+
+    func testUnlockingFromThePaywallSwitchesOnTheTappedFeature() {
+        let store = Store(forcePro: true)
+        var switchedOn = false
+        store.afterUnlock = { switchedOn = true }
+        store.paywallClosed()
+        XCTAssertTrue(switchedOn)
+        XCTAssertNil(store.afterUnlock)
+    }
+
+    func testClosingThePaywallWithoutBuyingSwitchesNothingOn() async {
+        let store = Store(forcePro: false)
+        await store.refreshEntitlements()
+        var switchedOn = false
+        store.afterUnlock = { switchedOn = true }
+        store.paywallClosed()
+        XCTAssertFalse(switchedOn)
+        XCTAssertNil(store.afterUnlock)
+    }
+
     func testForcedProNeedsNoPurchase() async {
         let store = Store(forcePro: true)
         XCTAssertTrue(store.isPro)

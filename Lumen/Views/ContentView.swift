@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 
 struct ContentView: View {
@@ -33,6 +34,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
     @Environment(Store.self) private var store
+    @Environment(\.requestReview) private var requestReview
     #if os(iOS)
     private let external = ExternalDisplay.shared
     #else
@@ -190,6 +192,15 @@ struct ContentView: View {
         }
         .task(id: settings.showStats) { await pollStats() }
         .task { await watchSignal() }
+        .task(id: liveSource) {
+            // A card's picture live for a few minutes counts as real use; the test pattern doesn't.
+            guard liveSource != nil else { return }
+            try? await Task.sleep(for: ReviewPrompt.liveTime)
+            guard !Task.isCancelled else { return }
+            ReviewPrompt.shared.noteLiveUse()
+            askForReview()
+        }
+        .onChange(of: recorder == nil) { askForReview() }
         .onAppear {
             #if os(iOS)
             external.frames = capture.frames
@@ -376,9 +387,16 @@ struct ContentView: View {
         }
     }
 
-    /// Opens the paywall when the feature needs Lumen Pro.
-    private func unlocked(_ feature: ProFeature) -> Bool {
+    /// Asks for a rating once Lumen has seen real use, never over a recording, the paywall or Settings.
+    private func askForReview() {
+        guard paywall == nil, !showSettings else { return }
+        if ReviewPrompt.shared.shouldAsk(isRecording: recorder != nil) { requestReview() }
+    }
+
+    /// Opens the paywall when the feature needs Lumen Pro. `then` runs if Pro unlocks from that paywall.
+    private func unlocked(_ feature: ProFeature, then unlock: (() -> Void)? = nil) -> Bool {
         if store.isPro { return true }
+        store.afterUnlock = unlock
         paywall = feature
         return false
     }
@@ -387,7 +405,7 @@ struct ContentView: View {
     private func togglePictureInPicture() {
         if pip.isActive {
             pip.stop()
-        } else if unlocked(.pictureInPicture), isLive, pip.isPossible {
+        } else if unlocked(.pictureInPicture, then: togglePictureInPicture), isLive, pip.isPossible {
             // PiP needs an active playback session before it starts, even with the card's sound muted.
             audio.holdsSession = true
             pip.start()
@@ -396,7 +414,7 @@ struct ContentView: View {
     #else
     /// The Mac's stand-in for Picture in Picture: the window stays above every other app's.
     private func toggleFloat() {
-        guard floating || unlocked(.pictureInPicture) else { return }
+        guard floating || unlocked(.pictureInPicture, then: toggleFloat) else { return }
         floating.toggle()
         show(floating ? "Floating on top" : "Float on Top off")
     }
@@ -447,7 +465,7 @@ struct ContentView: View {
 
     private var menuContext: MonitorContext {
         MonitorContext(isLive: isLive, isRecording: recorder != nil, isFrozen: frozen, isFloating: floating,
-                       actions: shortcutActions, showPaywall: { paywall = $0 })
+                       actions: shortcutActions, showPaywall: ShowPaywall { _ = unlocked($0, then: $1) })
     }
     #endif
 
@@ -485,7 +503,7 @@ struct ContentView: View {
     private func toggleRecording() {
         if recorder != nil {
             stopRecording()
-        } else if unlocked(.recording) {
+        } else if unlocked(.recording, then: startRecording) {
             startRecording()
         }
     }

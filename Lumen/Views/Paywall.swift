@@ -1,20 +1,48 @@
 import StoreKit
 import SwiftUI
 
+/// Opens the paywall for a feature. `then` switches the feature on if Lumen Pro unlocks from that paywall.
+struct ShowPaywall {
+    var open: (ProFeature, (() -> Void)?) -> Void = { _, _ in }
+
+    func callAsFunction(_ feature: ProFeature, then unlock: (() -> Void)? = nil) {
+        open(feature, unlock)
+    }
+}
+
 extension EnvironmentValues {
-    @Entry var showPaywall: (ProFeature) -> Void = { _ in }
+    @Entry var showPaywall = ShowPaywall()
 }
 
 extension View {
     /// Presents the paywall for whichever feature is set, and lets gated controls below ask for it.
     func paywall(_ feature: Binding<ProFeature?>) -> some View {
-        environment(\.showPaywall) { feature.wrappedValue = $0 }
-            .sheet(item: feature) { shown in
+        modifier(PaywallSheet(feature: feature))
+    }
+
+    /// Without Lumen Pro the control shows a Pro tag and opens the paywall instead of changing anything.
+    /// `then` does what the tap would have done, once Pro unlocks from that paywall.
+    func proGated(_ feature: ProFeature, badge: Bool = false, then unlock: (() -> Void)? = nil) -> some View {
+        modifier(ProGate(feature: feature, badge: badge, unlock: unlock))
+    }
+}
+
+private struct PaywallSheet: ViewModifier {
+    @Binding var feature: ProFeature?
+    @Environment(Store.self) private var store
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.showPaywall, ShowPaywall { shown, unlock in
+                store.afterUnlock = unlock
+                feature = shown
+            })
+            .sheet(item: $feature, onDismiss: store.paywallClosed) { shown in
                 NavigationStack {
                     PaywallView(feature: shown)
                         .toolbar {
                             ToolbarItem(placement: .confirmationAction) {
-                                Button("Done") { feature.wrappedValue = nil }
+                                Button("Done") { feature = nil }
                             }
                         }
                 }
@@ -23,16 +51,12 @@ extension View {
                 #endif
             }
     }
-
-    /// Without Lumen Pro the control shows a Pro tag and opens the paywall instead of changing anything.
-    func proGated(_ feature: ProFeature, badge: Bool = false) -> some View {
-        modifier(ProGate(feature: feature, badge: badge))
-    }
 }
 
 private struct ProGate: ViewModifier {
     let feature: ProFeature
     let badge: Bool
+    let unlock: (() -> Void)?
     @Environment(Store.self) private var store
     @Environment(\.showPaywall) private var showPaywall
 
@@ -54,11 +78,11 @@ private struct ProGate: ViewModifier {
                 }
             }
             .contentShape(Rectangle())
-            .onTapGesture { showPaywall(feature) }
+            .onTapGesture { showPaywall(feature, then: unlock) }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
             .accessibilityHint("Part of Lumen Pro")
-            .accessibilityAction(.default) { showPaywall(feature) }
+            .accessibilityAction(.default) { showPaywall(feature, then: unlock) }
         }
     }
 }
@@ -140,7 +164,7 @@ struct PaywallView: View {
     #if os(macOS)
     private static let reach = "One purchase, on every Mac and iPad signed in to your Apple Account."
     #else
-    private static let reach = "One purchase, on every iPad signed in to your Apple Account."
+    private static let reach = "One purchase, on every iPad and Mac signed in to your Apple Account."
     #endif
 
     @ViewBuilder private var actions: some View {

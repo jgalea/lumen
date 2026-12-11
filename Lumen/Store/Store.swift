@@ -21,6 +21,8 @@ final class Store {
     /// in that gap mustn't take Pro away again; a refund or revocation still does.
     @ObservationIgnored private var purchased = false
     @ObservationIgnored private var updates: Task<Void, Never>?
+    /// What the open paywall switches on if Pro unlocks there: the control the user tapped to bring it up.
+    @ObservationIgnored var afterUnlock: (() -> Void)?
 
     init(forcePro: Bool = Store.launchForcesPro, listsPro: @escaping @Sendable () async -> Bool = Store.entitlementsGrantPro) {
         self.forcePro = forcePro
@@ -58,7 +60,18 @@ final class Store {
     func start() async {
         await refreshEntitlements()
         Task { await loadProduct() }
+        if !isPro { Task { await recheck() } }
     }
+
+    /// A purchase made on another device can take the Mac a few seconds to list, so a miss is checked again before it counts.
+    private func recheck() async {
+        for _ in 0..<Self.rechecks where !isPro {
+            try? await Task.sleep(for: .milliseconds(500))
+            await refreshEntitlements()
+        }
+    }
+
+    private static let rechecks = 6
 
     nonisolated static func entitlementsGrantPro() async -> Bool {
         await Transaction.currentEntitlements.contains(where: grantsPro)
@@ -66,7 +79,8 @@ final class Store {
 
     func refreshEntitlements() async {
         var owned = await listsPro()
-        if !owned, purchased {
+        if !owned {
+            // The latest transaction shows a purchase, made here or on another device, before the list catches up.
             if case .verified(let latest)? = await Transaction.latest(for: Self.proID) { note(latest) }
             owned = purchased
         }
@@ -117,6 +131,13 @@ final class Store {
         }
     }
 
+    /// Called when the paywall closes. A purchase or restore made there switches on the feature the user tapped.
+    func paywallClosed() {
+        let unlock = afterUnlock
+        afterUnlock = nil
+        if isPro { unlock?() }
+    }
+
     func restore() async {
         guard !isWorking else { return }
         isWorking = true
@@ -131,6 +152,7 @@ final class Store {
             return
         }
         await refreshEntitlements()
+        await recheck()
         if !isPro { message = "No Lumen Pro purchase was found for this Apple Account." }
     }
 }

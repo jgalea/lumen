@@ -7,7 +7,7 @@ struct MonitorContext {
     let isFrozen: Bool
     let isFloating: Bool
     let actions: KeyboardShortcuts.Actions
-    let showPaywall: (ProFeature) -> Void
+    let showPaywall: ShowPaywall
 }
 
 extension FocusedValues {
@@ -94,7 +94,7 @@ private struct ViewMenu: View {
 
     private func choose(_ saved: SavedLook) {
         if let feature = saved.proFeature, !store.isPro {
-            monitor?.showPaywall(feature)
+            monitor?.showPaywall(feature, then: { settings.look = saved.look })
         } else {
             settings.look = saved.look
         }
@@ -105,7 +105,7 @@ private struct ViewMenu: View {
         if store.isPro {
             Toggle(title, isOn: Binding(get: { settings.camera[keyPath: key] }, set: { settings.camera[keyPath: key] = $0 }))
         } else {
-            Button("\(title)…") { monitor?.showPaywall(feature) }
+            Button("\(title)…") { monitor?.showPaywall(feature, then: { settings.camera[keyPath: key] = true }) }
         }
     }
 }
