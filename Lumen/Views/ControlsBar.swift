@@ -132,11 +132,11 @@ struct ControlsBar: View {
                 if PictureInPicture.isSupported {
                     barButton(pip.isActive ? "pip.exit" : "pip.enter", label: pipLabel, action: onPictureInPicture)
                         .disabled(!canUsePictureInPicture)
-                        .proGated(.pictureInPicture, badge: true)
+                        .proGated(.pictureInPicture, badge: true, then: onPictureInPicture)
                 }
                 #else
                 barButton(isFloating ? "pin.fill" : "pin", label: floatLabel, action: onFloat)
-                    .proGated(.pictureInPicture, badge: true)
+                    .proGated(.pictureInPicture, badge: true, then: onFloat)
                 #endif
             }
             toolsMenu
@@ -151,7 +151,7 @@ struct ControlsBar: View {
         barButton(isRecording ? "stop.circle.fill" : "record.circle", label: isRecording ? "Stop recording" : "Record",
                   tint: isRecording ? .red : nil, action: onRecord)
             .disabled(!isLive && !isRecording)
-            .proGated(.recording, badge: true)
+            .proGated(.recording, badge: true, then: onRecord)
     }
 
     private var toolsMenu: some View {
@@ -186,12 +186,12 @@ struct ControlsBar: View {
         if store.isPro {
             Toggle(isOn: isOn) { Label(title, systemImage: systemImage) }
         } else {
-            proButton(title, systemImage: systemImage, feature)
+            proButton(title, systemImage: systemImage, feature) { isOn.wrappedValue = true }
         }
     }
 
-    private func proButton(_ title: String, systemImage: String, _ feature: ProFeature) -> some View {
-        Button { showPaywall(feature) } label: {
+    private func proButton(_ title: String, systemImage: String, _ feature: ProFeature, then unlock: (() -> Void)? = nil) -> some View {
+        Button { showPaywall(feature, then: unlock) } label: {
             Label(title, systemImage: systemImage)
             Text("Lumen Pro")
         }

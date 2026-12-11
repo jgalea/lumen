@@ -102,7 +102,7 @@ struct SettingsView: View {
                         ForEach(Effect.allCases) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.segmented)
-                    .proGated(.effects)
+                    .proGated(.effects) { settings.look.retro.enabled = true; settings.look.lcd.enabled = false }
                     switch effect.wrappedValue {
                     case .crt:
                         LabeledSlider("Curvature", value: $settings.look.retro.curvature, range: 0...0.25, format: percentOf(0.25))
@@ -127,7 +127,7 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("Composite video", isOn: composite)
-                        .proGated(.effects)
+                        .proGated(.effects) { settings.look.composite.enabled = true }
                     if look.composite.enabled {
                         LabeledSlider("Softness", value: $settings.look.composite.strength, range: 0...1, format: percent)
                     }
@@ -235,7 +235,7 @@ struct SettingsView: View {
     private var cameraSection: some View {
         Section {
             Toggle("Focus peaking", isOn: camera(\.peaking))
-                .proGated(.focusPeaking)
+                .proGated(.focusPeaking) { settings.camera.peaking = true }
             if camera.peaking {
                 Picker("Peaking colour", selection: $settings.camera.peakingColor) {
                     ForEach(PeakingColor.allCases) { Text($0.label).tag($0) }
@@ -243,19 +243,19 @@ struct SettingsView: View {
                 LabeledSlider("Sensitivity", value: $settings.camera.peakingSensitivity, range: 0...1, format: percent)
             }
             Toggle("Zebras", isOn: camera(\.zebras))
-                .proGated(.zebras)
+                .proGated(.zebras) { settings.camera.zebras = true }
             if camera.zebras {
                 LabeledSlider("Zebra level", value: $settings.camera.zebraLevel, range: CameraTools.zebraRange, format: { "\(Int($0.rounded()))%" })
             }
             Toggle("False colour", isOn: camera(\.falseColor))
-                .proGated(.falseColor)
+                .proGated(.falseColor) { settings.camera.falseColor = true }
             if camera.falseColor {
                 FalseColorLegend()
             }
             Toggle("Waveform", isOn: camera(\.waveform))
-                .proGated(.waveform)
+                .proGated(.waveform) { settings.camera.waveform = true }
             Toggle("Frame guides", isOn: camera(\.guides))
-                .proGated(.frameGuides)
+                .proGated(.frameGuides) { settings.camera.guides = true }
             if camera.guides {
                 Picker("Frame lines", selection: $settings.camera.frameLine) {
                     ForEach(FrameLine.allCases) { Text($0.label).tag($0) }
@@ -278,7 +278,7 @@ struct SettingsView: View {
                     .foregroundStyle(.red)
             }
             Button("Import LUT…") { importingLUT = true }
-                .proGated(.luts)
+                .proGated(.luts) { importingLUT = true }
             if let name = settings.camera.lutName {
                 Button("Remove LUT", role: .destructive) {
                     LUTStore.shared.remove(name)
@@ -349,7 +349,7 @@ struct SettingsView: View {
                 newLookName = ""
                 naming = true
             }
-            .proGated(.savedLooks)
+            .proGated(.savedLooks) { newLookName = ""; naming = true }
         } header: {
             Text("Looks")
         } footer: {
@@ -376,7 +376,7 @@ struct SettingsView: View {
         .buttonStyle(.plain)
         #endif
         if let feature = saved.proFeature {
-            row.proGated(feature)
+            row.proGated(feature) { settings.look = saved.look }
         } else {
             row
         }

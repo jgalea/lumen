@@ -21,6 +21,8 @@ final class Store {
     /// in that gap mustn't take Pro away again; a refund or revocation still does.
     @ObservationIgnored private var purchased = false
     @ObservationIgnored private var updates: Task<Void, Never>?
+    /// What the open paywall switches on if Pro unlocks there: the control the user tapped to bring it up.
+    @ObservationIgnored var afterUnlock: (() -> Void)?
 
     init(forcePro: Bool = Store.launchForcesPro, listsPro: @escaping @Sendable () async -> Bool = Store.entitlementsGrantPro) {
         self.forcePro = forcePro
@@ -127,6 +129,13 @@ final class Store {
         } catch {
             message = "The purchase didn't go through. Check your connection and try again."
         }
+    }
+
+    /// Called when the paywall closes. A purchase or restore made there switches on the feature the user tapped.
+    func paywallClosed() {
+        let unlock = afterUnlock
+        afterUnlock = nil
+        if isPro { unlock?() }
     }
 
     func restore() async {
