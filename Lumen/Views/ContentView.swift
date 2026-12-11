@@ -1,3 +1,4 @@
+import StoreKit
 import SwiftUI
 
 struct ContentView: View {
@@ -33,6 +34,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
     @Environment(Store.self) private var store
+    @Environment(\.requestReview) private var requestReview
     #if os(iOS)
     private let external = ExternalDisplay.shared
     #else
@@ -190,6 +192,15 @@ struct ContentView: View {
         }
         .task(id: settings.showStats) { await pollStats() }
         .task { await watchSignal() }
+        .task(id: liveSource) {
+            // A card's picture live for a few minutes counts as real use; the test pattern doesn't.
+            guard liveSource != nil else { return }
+            try? await Task.sleep(for: ReviewPrompt.liveTime)
+            guard !Task.isCancelled else { return }
+            ReviewPrompt.shared.noteLiveUse()
+            askForReview()
+        }
+        .onChange(of: recorder == nil) { askForReview() }
         .onAppear {
             #if os(iOS)
             external.frames = capture.frames
@@ -374,6 +385,12 @@ struct ContentView: View {
             try? await Task.sleep(for: .seconds(2))
             if toast == message { toast = nil }
         }
+    }
+
+    /// Asks for a rating once Lumen has seen real use, never over a recording, the paywall or Settings.
+    private func askForReview() {
+        guard paywall == nil, !showSettings else { return }
+        if ReviewPrompt.shared.shouldAsk(isRecording: recorder != nil) { requestReview() }
     }
 
     /// Opens the paywall when the feature needs Lumen Pro. `then` runs if Pro unlocks from that paywall.
