@@ -32,6 +32,7 @@ struct ContentView: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverRunning
     @Environment(Store.self) private var store
     #if os(iOS)
     private let external = ExternalDisplay.shared
@@ -202,6 +203,7 @@ struct ContentView: View {
         #if os(iOS)
         .onChange(of: renderConfig, initial: true) { external.config = renderConfig }
         .onChange(of: isLive, initial: true) { external.isLive = isLive }
+        .onChange(of: voiceOverRunning) { if voiceOverRunning { controlsVisible = true } }
         .onChange(of: store.isPro, initial: true) {
             external.isPro = store.isPro
             if !store.isPro {
@@ -342,6 +344,11 @@ struct ContentView: View {
         return Placement.clampedPan(p, zoom: zoom, dest: base.dest, container: size)
     }
 
+    private func stepLuminance(by delta: Float) {
+        let track = LuminanceScale.position(for: settings.luminance, maximum: maxLuminance) + delta
+        settings.luminance = LuminanceScale.luminance(at: track, maximum: maxLuminance)
+    }
+
     private func resetZoom() {
         zoom = 1
         pan = .zero
@@ -356,6 +363,8 @@ struct ContentView: View {
 
     private func scheduleHide() {
         hideTask?.cancel()
+        // VoiceOver users need the controls to stay put.
+        if voiceOverRunning { return }
         hideTask = Task {
             try? await Task.sleep(for: .seconds(4))
             if !Task.isCancelled, !showSettings, !pointerOnControls {
@@ -635,8 +644,8 @@ struct ContentView: View {
             },
             resetZoom: resetZoom,
             pictureInPicture: togglePictureInPicture,
-            brighter: { settings.luminance = min(settings.luminance + 0.05, maxLuminance) },
-            dimmer: { settings.luminance = max(settings.luminance - 0.05, 0.05) },
+            brighter: { stepLuminance(by: 0.025) },
+            dimmer: { stepLuminance(by: -0.025) },
             settings: openSettingsWindow)
     }
 
@@ -781,7 +790,9 @@ struct StatusBadges: View {
 
     var body: some View {
         VStack {
-            HStack(alignment: .top, spacing: 8) {
+            // At accessibility sizes the badges and the stats stack instead of squeezing each other.
+            let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+            layout {
                 if let recordingSince {
                     TimelineView(.periodic(from: recordingSince, by: 1)) { context in
                         badge {
@@ -802,9 +813,9 @@ struct StatusBadges: View {
                 if external {
                     badge { Image(systemName: "tv"); Text("External display") }
                 }
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 if let stats {
-                    VStack(alignment: .trailing, spacing: 2) {
+                    VStack(alignment: typeSize.isAccessibilitySize ? .leading : .trailing, spacing: 2) {
                         Text(String(format: "In %.0f fps · Out %.0f fps", stats.inputFPS, stats.outputFPS))
                         Text(statsLine(stats))
                     }
@@ -813,8 +824,9 @@ struct StatusBadges: View {
                     .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 20)
-            .padding(.top, Self.topInset)
+            .padding(.top, Self.topInset + max(0, scaledBarIcon - 44))
             Spacer()
         }
         .allowsHitTesting(false)
@@ -826,6 +838,10 @@ struct StatusBadges: View {
     #else
     private static let topInset: CGFloat = 84
     #endif
+
+    /// The controls bar grows with the text size, so the badges move down with it.
+    @ScaledMetric(relativeTo: .title3) private var scaledBarIcon: CGFloat = 44
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private func badge<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         HStack(spacing: 6) { content() }

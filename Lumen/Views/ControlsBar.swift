@@ -22,6 +22,7 @@ struct ControlsBar: View {
     let onSettings: () -> Void
     @Environment(Store.self) private var store
     @Environment(\.showPaywall) private var showPaywall
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var isLive: Bool { capture.status == .running || capture.status == .demo }
 
@@ -38,19 +39,13 @@ struct ControlsBar: View {
 
             Spacer()
 
-            HStack(spacing: 12) {
-                Image(systemName: settings.luminance < 1 ? "sun.min" : "sun.max.fill")
-                    .foregroundStyle(.secondary)
-                Slider(value: $settings.luminance, in: 0.05...max(1, maxLuminance))
-                    .frame(maxWidth: 320)
-                Text(luminanceLabel)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 64, alignment: .leading)
+            ViewThatFits(in: .horizontal) {
+                brightnessRow(stacked: false)
+                brightnessRow(stacked: true)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(.ultraThinMaterial, in: Capsule())
+            .background(.ultraThinMaterial, in: typeSize.isAccessibilitySize ? AnyShape(RoundedRectangle(cornerRadius: 24, style: .continuous)) : AnyShape(Capsule()))
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
@@ -67,6 +62,37 @@ struct ControlsBar: View {
     #else
     private static let topInset: CGFloat = 12
     #endif
+
+    private var luminanceTrack: Binding<Float> {
+        Binding(
+            get: { LuminanceScale.position(for: settings.luminance, maximum: maxLuminance) },
+            set: { settings.luminance = LuminanceScale.luminance(at: $0, maximum: maxLuminance) }
+        )
+    }
+
+    private func brightnessRow(stacked: Bool) -> some View {
+        let icon = Image(systemName: settings.luminance < 1 ? "sun.min" : "sun.max.fill")
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+        let slider = Slider(value: luminanceTrack, in: 0...1) { Text("Brightness") }
+            .accessibilityValue(luminanceLabel)
+            .frame(maxWidth: 320)
+        let label = Text(luminanceLabel)
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .fixedSize()
+            .accessibilityHidden(true)
+        return Group {
+            if stacked {
+                VStack(spacing: 6) {
+                    HStack(spacing: 12) { icon; label }
+                    slider
+                }
+            } else {
+                HStack(spacing: 12) { icon; slider; label }
+            }
+        }
+    }
 
     private func topBar(showsName: Bool, folded: Bool) -> some View {
         HStack(spacing: folded ? 4 : 12) {
@@ -119,7 +145,7 @@ struct ControlsBar: View {
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .font(.title3)
-                        .frame(width: 44, height: 44)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
                 .accessibilityLabel("More")
             } else {
@@ -176,7 +202,7 @@ struct ControlsBar: View {
         } label: {
             Image(systemName: "camera.aperture")
                 .font(.title3)
-                .frame(width: 44, height: 44)
+                .frame(minWidth: 44, minHeight: 44)
         }
         .accessibilityLabel("Camera tools")
     }
@@ -216,7 +242,7 @@ struct ControlsBar: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.title3)
-                .frame(width: 44, height: 44)
+                .frame(minWidth: 44, minHeight: 44)
         }
         .tint(tint)
         .accessibilityLabel(label)
@@ -373,6 +399,6 @@ struct KeyboardShortcuts: View {
     }
 
     private func shortcut(_ title: String, _ key: KeyEquivalent, modifiers: EventModifiers = [], action: @escaping () -> Void) -> some View {
-        Button(title, action: action).keyboardShortcut(key, modifiers: modifiers)
+        Button(title, action: action).keyboardShortcut(key, modifiers: modifiers).accessibilityHidden(true)
     }
 }

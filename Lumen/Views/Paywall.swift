@@ -72,6 +72,7 @@ struct ProTag: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(.tint.opacity(0.18), in: Capsule())
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
             .accessibilityHidden(true)
     }
 }

@@ -78,7 +78,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    LabeledSlider("Screen brightness", value: $settings.luminance, range: 0.05...max(1, maxLuminance), format: luminanceText)
+                    LabeledSlider("Screen brightness", value: luminanceTrack, range: 0...1, format: { luminanceText(LuminanceScale.luminance(at: $0, maximum: maxLuminance)) })
                 } header: {
                     Text("Brightness")
                 } footer: {
@@ -404,6 +404,13 @@ struct SettingsView: View {
     private static let proSummary = "Adds retro effects, every look, camera tools, recording, Picture in Picture and external displays."
     #endif
 
+    private var luminanceTrack: Binding<Float> {
+        Binding(
+            get: { LuminanceScale.position(for: settings.luminance, maximum: maxLuminance) },
+            set: { settings.luminance = LuminanceScale.luminance(at: $0, maximum: maxLuminance) }
+        )
+    }
+
     private func luminanceText(_ v: Float) -> String {
         v > 1.01 ? String(format: "HDR %.1f×", v) : "\(Int((v * 100).rounded()))%"
     }
@@ -431,8 +438,10 @@ struct LabeledSlider: View {
                 Text(title)
                 Spacer()
                 Text(format(value)).foregroundStyle(.secondary).monospacedDigit()
+                    .accessibilityHidden(true)
             }
-            Slider(value: $value, in: range)
+            Slider(value: $value, in: range) { Text(title) }
+                .accessibilityValue(format(value))
         }
     }
 }
