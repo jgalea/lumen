@@ -13,6 +13,13 @@ struct FramePacer {
     /// A wait for a drawable longer than this means the previous frame hasn't reached the screen yet.
     static let threshold: TimeInterval = 0.003
 
+    /// Drawables for the picture's layer. In a window a third one only queues another frame in front of the screen.
+    /// Full screen on a display faster than 60 Hz, the picture goes straight to the display, which holds each frame
+    /// for longer; with two, nearly every frame then waits and the pacer keeps skipping frames, so the picture stutters.
+    static func drawableCount(fullScreen: Bool, refreshRate: Int) -> Int {
+        fullScreen && refreshRate > 60 ? 3 : 2
+    }
+
     private var late = 0
     private var needed = lateRun
     private var skipPending = false
