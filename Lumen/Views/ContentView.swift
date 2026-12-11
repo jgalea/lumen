@@ -412,6 +412,9 @@ struct ContentView: View {
 
     /// Moving the pointer over the picture brings the controls back; they stay while it rests on them.
     private func hovered(_ phase: HoverPhase) {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "LumenFullScreen") { return }
+        #endif
         switch phase {
         case .active(let point):
             pointerInside = true
@@ -573,7 +576,12 @@ struct ContentView: View {
     }
 
     private func pollStats() async {
-        guard settings.showStats else {
+        #if DEBUG
+        let logging = UserDefaults.standard.bool(forKey: "LumenLogStats")
+        #else
+        let logging = false
+        #endif
+        guard settings.showStats || logging else {
             stats = nil
             return
         }
@@ -707,6 +715,10 @@ struct ContentView: View {
             scene?.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
         }
         #endif
+        #if DEBUG && os(macOS)
+        measuredRun(screen: defaults.string(forKey: "LumenScreen").flatMap { Int($0) }, fullScreen: defaults.bool(forKey: "LumenFullScreen"),
+                    seconds: defaults.double(forKey: "LumenQuitAfter"))
+        #endif
         let recordSeconds = defaults.double(forKey: "LumenRecordSeconds")
         if recordSeconds > 0, unlocked(.recording) {
             Task {
@@ -718,6 +730,37 @@ struct ContentView: View {
         }
     }
 }
+
+#if DEBUG && os(macOS)
+extension ContentView {
+    /// For latency runs: the window moved to another screen, full screen with the controls kept away,
+    /// then back to a window and quit after `seconds`.
+    fileprivate func measuredRun(screen: Int?, fullScreen: Bool, seconds: Double) {
+        guard screen != nil || fullScreen || seconds > 0 else { return }
+        Task {
+            let window = { NSApp.windows.first { $0.styleMask.contains(.titled) && $0.isVisible } }
+            try? await Task.sleep(for: .milliseconds(500))
+            if let screen, NSScreen.screens.indices.contains(screen), let w = window() {
+                let area = NSScreen.screens[screen].visibleFrame
+                w.setFrameTopLeftPoint(CGPoint(x: area.minX + 40, y: area.maxY - 40))
+            }
+            if fullScreen {
+                NSApp.activate()
+                window()?.toggleFullScreen(nil)
+                hideTask?.cancel()
+                controlsVisible = false
+            }
+            guard seconds > 0 else { return }
+            try? await Task.sleep(for: .seconds(seconds))
+            if let w = window(), w.styleMask.contains(.fullScreen) {
+                w.toggleFullScreen(nil)
+                try? await Task.sleep(for: .seconds(1.5))
+            }
+            NSApp.terminate(nil)
+        }
+    }
+}
+#endif
 
 struct Stats: Equatable {
     var inputFPS: Double
