@@ -1,6 +1,6 @@
 # Lumen: App Store metadata
 
-Version 1.2.0 (build 3). Bundle ID `com.jeangalea.lumen`. iPad (iPadOS 17 or later) and Mac (macOS 14 or later) in one app record, with universal purchase: Lumen Pro bought on either works on both.
+Version 1.2.0 (build 4). Bundle ID `com.jeangalea.lumen`. iPad (iPadOS 17 or later) and Mac (macOS 14 or later) in one app record, with universal purchase: Lumen Pro bought on either works on both.
 
 The app name, subtitle, category, age rating and in-app purchase are shared. Promotional text, description and keywords are set per platform: the iPad ones under the iOS App version, the Mac ones under the macOS App version.
 
