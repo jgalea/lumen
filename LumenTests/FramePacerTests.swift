@@ -55,4 +55,11 @@ final class FramePacerTests: XCTestCase {
         for _ in 0..<FramePacer.lateRun { pacer.drew(waited: queued) }
         XCTAssertTrue(pacer.takeSkip())
     }
+
+    func testFullScreenOnAFastDisplayGetsAThirdDrawable() {
+        XCTAssertEqual(FramePacer.drawableCount(fullScreen: true, refreshRate: 120), 3)
+        XCTAssertEqual(FramePacer.drawableCount(fullScreen: false, refreshRate: 120), 2)
+        XCTAssertEqual(FramePacer.drawableCount(fullScreen: true, refreshRate: 60), 2)
+        XCTAssertEqual(FramePacer.drawableCount(fullScreen: false, refreshRate: 60), 2)
+    }
 }

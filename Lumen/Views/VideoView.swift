@@ -40,7 +40,28 @@ struct VideoView: NSViewRepresentable {
 
     /// Lets clicks, drags and pinches through to the SwiftUI gestures around the picture.
     final class PassThroughMTKView: MTKView {
+        private var observers: [NSObjectProtocol] = []
+
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            guard let window else { return }
+            for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification, NSWindow.didChangeScreenNotification] {
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.fitDrawableCount() }
+                })
+            }
+            fitDrawableCount()
+        }
+
+        private func fitDrawableCount() {
+            guard let layer = layer as? CAMetalLayer, let window else { return }
+            layer.maximumDrawableCount = FramePacer.drawableCount(fullScreen: window.styleMask.contains(.fullScreen),
+                                                                 refreshRate: window.screen?.maximumFramesPerSecond ?? 60)
+        }
     }
 }
 #endif

@@ -364,7 +364,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         // The pixel buffer goes back to its pool once released; keep it until the GPU has finished reading it.
         let inFlight = lastCVTextures
         commands.addCompletedHandler { _ in withExtendedLifetime(inFlight) {} }
-        #if DEBUG
+        // The simulator's drawables can't report when they reach the screen.
+        #if DEBUG && !targetEnvironment(simulator)
         if newFrame, UserDefaults.standard.bool(forKey: "LumenLogStats"), time.isValid {
             let captured = time.seconds
             (drawable as MTLDrawable).addPresentedHandler { shown in
