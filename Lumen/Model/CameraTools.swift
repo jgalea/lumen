@@ -182,9 +182,11 @@ enum WaveformLayout {
 
     static func panel(in container: CGSize) -> CGRect {
         let margin: CGFloat = 20
+        // Clear of the brightness bar and the home indicator, which sit in the bottom 100 pt or so.
+        let bottomInset: CGFloat = 116
         let width = min(container.width * 0.32, 420)
         let height = (width * 0.48).rounded()
-        return CGRect(x: margin, y: container.height - margin - height, width: width.rounded(), height: height)
+        return CGRect(x: margin, y: container.height - bottomInset - height, width: width.rounded(), height: height)
     }
 
     /// Height of an IRE fraction within the panel, from 0 at the bottom to 1 at the top.

@@ -188,6 +188,7 @@ struct SettingsView: View {
                     shortcutRow("Mute", "M")
                     shortcutRow("Cycle scaling", "Z")
                     shortcutRow("Show stats", "I")
+                    shortcutRow("Game Mode", "G")
                     shortcutRow("Reset zoom", "0")
                     shortcutRow(Self.floatName, "P")
                     shortcutRow("Brightness", "↑ ↓")
@@ -212,6 +213,7 @@ struct SettingsView: View {
             .alert("Save Look", isPresented: $naming) {
                 TextField("Name", text: $newLookName)
                 Button("Save") { settings.saveLook(named: newLookName) }
+                    .disabled(newLookName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Saves scaling, aspect, crop, picture and effect settings. Camera tools stay as they are when you switch looks.")
@@ -368,13 +370,9 @@ struct SettingsView: View {
                     Image(systemName: "checkmark").foregroundStyle(.tint)
                 }
             }
-            #if os(macOS)
             .contentShape(Rectangle())
-            #endif
         }
-        #if os(macOS)
         .buttonStyle(.plain)
-        #endif
         if let feature = saved.proFeature {
             row.proGated(feature)
         } else {
