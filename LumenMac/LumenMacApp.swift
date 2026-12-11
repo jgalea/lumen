@@ -42,6 +42,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     var replyToTerminate: (Bool) -> Void = { NSApp.reply(toApplicationShouldTerminate: $0) }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        // AppKit otherwise catches an Objective-C exception thrown in a main-actor task and carries on with
+        // Swift's executor bookkeeping pointing at a dead stack frame, which crashes SwiftUI later in an
+        // unrelated place (hit-testing a button on hover). In development, crash where it's thrown instead.
+        UserDefaults.standard.register(defaults: ["NSApplicationCrashOnExceptions": true])
+        #endif
         // Unit tests run inside the app: keep it from taking focus or opening the camera.
         if Self.isTesting { NSApp.setActivationPolicy(.prohibited) }
     }

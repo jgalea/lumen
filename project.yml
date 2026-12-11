@@ -80,10 +80,6 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: "Lumen shows the video from your USB capture card."
         NSMicrophoneUsageDescription: "Lumen plays the audio from your USB capture card and includes it in recordings."
-        # AppKit otherwise catches an Objective-C exception thrown in a main-actor task and carries on with
-        # Swift's executor bookkeeping pointing at a dead stack frame, which crashes SwiftUI later in an
-        # unrelated place (hit-testing a button on hover). Crash where the exception is thrown instead.
-        NSApplicationCrashOnExceptions: true
     entitlements:
       path: LumenMac/Lumen.entitlements
       properties:

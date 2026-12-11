@@ -24,8 +24,6 @@
 	<false/>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.video</string>
-	<key>NSApplicationCrashOnExceptions</key>
-	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Lumen shows the video from your USB capture card.</string>
 	<key>NSMicrophoneUsageDescription</key>
