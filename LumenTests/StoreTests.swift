@@ -100,6 +100,13 @@ final class StoreTests: XCTestCase {
         XCTAssertFalse(store.isPro)
     }
 
+    func testPurchaseFromAnotherDeviceUnlocksBeforeTheListCatchesUp() async throws {
+        _ = try await buyOutsideTheStore()
+        let store = Store(forcePro: false, listsPro: { false })
+        await store.refreshEntitlements()
+        XCTAssertTrue(store.isPro)
+    }
+
     func testForcedProNeedsNoPurchase() async {
         let store = Store(forcePro: true)
         XCTAssertTrue(store.isPro)
