@@ -75,6 +75,7 @@ struct ControlsBar: View {
             .foregroundStyle(.secondary)
             .accessibilityHidden(true)
         let slider = Slider(value: luminanceTrack, in: 0...1) { Text("Brightness") }
+            .labelsHidden()
             .accessibilityValue(luminanceLabel)
             .frame(maxWidth: 320)
         let label = Text(luminanceLabel)
