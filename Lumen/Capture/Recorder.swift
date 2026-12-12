@@ -1,9 +1,11 @@
 import AVFoundation
+import os
 #if canImport(Photos)
 import Photos
 #endif
 
 /// Writes the card's video, and its audio when passthrough is on, to a movie and saves it to Photos.
+/// With a look renderer, each frame is drawn through the look first, off the screen's render loop.
 final class Recorder: @unchecked Sendable {
     enum Failure: Error {
         case noFrames
@@ -12,8 +14,13 @@ final class Recorder: @unchecked Sendable {
     }
 
     let url: URL
+    let codec: RecordingCodec
+    let look: RecordRenderer?
     private let audioFormat: AVAudioFormat?
     private let queue = DispatchQueue(label: "lumen.recorder", qos: .userInitiated)
+    /// Frames waiting to be drawn. Each holds a buffer from the capture pool, so a backlog would starve the screen too.
+    private let backlog = OSAllocatedUnfairLock(initialState: (count: 0, lastSkipped: CMTime.invalid))
+    static let maxBacklog = 3
 
     // Touched only on `queue`.
     private var writer: AVAssetWriter?
@@ -24,8 +31,11 @@ final class Recorder: @unchecked Sendable {
     private var startTime: CMTime = .invalid
     private var lastVideoTime: CMTime = .invalid
     private var finished = false
+    private var skipped = 0
 
-    init(audioFormat: AVAudioFormat?) {
+    init(audioFormat: AVAudioFormat?, codec: RecordingCodec = .hevc, look: RecordRenderer? = nil) {
+        self.codec = codec
+        self.look = look
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
         url = FileManager.default.temporaryDirectory.appendingPathComponent("Lumen \(stamp).mov")
         if let audioFormat, audioFormat.sampleRate > 0, (1...2).contains(audioFormat.channelCount) {
@@ -39,18 +49,56 @@ final class Recorder: @unchecked Sendable {
 
     func appendVideo(_ buffer: CVPixelBuffer, time: CMTime) {
         guard time.isValid else { return }
+        if look != nil {
+            let admitted = backlog.withLock { b -> Bool in
+                guard b.count < Self.maxBacklog else {
+                    b.lastSkipped = time
+                    return false
+                }
+                b.count += 1
+                return true
+            }
+            guard admitted else {
+                queue.async { [self] in skipped += 1 }
+                return
+            }
+        }
         queue.async { [self] in
+            defer { if look != nil { backlog.withLock { $0.count -= 1 } } }
             guard !finished else { return }
             if writer == nil {
-                begin(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer), at: time)
+                if let look, !look.isReady { return }
+                let size = look?.size(for: buffer) ?? (width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))
+                begin(width: size.width, height: size.height)
                 // Don't retry a writer that failed to start on every following frame.
                 if writer == nil { finished = true; return }
             }
             guard let writer, writer.status == .writing, let videoInput, let adaptor else { return }
             guard !lastVideoTime.isValid || time > lastVideoTime else { return }
-            // A mid-recording format change can't go into the same track.
-            guard CVPixelBufferGetWidth(buffer) == size.width, CVPixelBufferGetHeight(buffer) == size.height else { return }
-            if videoInput.isReadyForMoreMediaData, adaptor.append(buffer, withPresentationTime: time) {
+            guard videoInput.isReadyForMoreMediaData else { skipped += 1; return }
+            // Frames that queued while the writer started are older than ones already left out; opening the movie
+            // with them would hold the first picture through the gap.
+            if !startTime.isValid, look != nil {
+                let skippedAt = backlog.withLock { $0.lastSkipped }
+                if skippedAt.isValid, time < skippedAt { return }
+            }
+            var frame = buffer
+            if let look {
+                var drawn: CVPixelBuffer?
+                guard let pool = adaptor.pixelBufferPool,
+                      CVPixelBufferPoolCreatePixelBuffer(nil, pool, &drawn) == kCVReturnSuccess,
+                      let drawn, look.render(buffer, into: drawn)
+                else { skipped += 1; return }
+                frame = drawn
+            } else {
+                // A mid-recording format change can't go into the same track.
+                guard CVPixelBufferGetWidth(buffer) == size.width, CVPixelBufferGetHeight(buffer) == size.height else { return }
+            }
+            if !startTime.isValid {
+                writer.startSession(atSourceTime: time)
+                startTime = time
+            }
+            if adaptor.append(frame, withPresentationTime: time) {
                 lastVideoTime = time
             }
         }
@@ -73,6 +121,7 @@ final class Recorder: @unchecked Sendable {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<URL, Error>) in
             queue.async { [self] in
                 finished = true
+                logStats()
                 guard let writer, writer.status == .writing, lastVideoTime.isValid else {
                     writer?.cancelWriting()
                     try? FileManager.default.removeItem(at: url)
@@ -124,10 +173,21 @@ final class Recorder: @unchecked Sendable {
     }
     #endif
 
-    private func begin(width: Int, height: Int, at time: CMTime) {
+    private func logStats() {
+        #if DEBUG
+        guard UserDefaults.standard.bool(forKey: "LumenLogStats") else { return }
+        let t = look?.timing ?? RecordRenderer.Timing()
+        let n = Double(max(t.frames, 1))
+        print(String(format: "LUMENRECORD codec %@ size %dx%d drawn %d skipped %d draw avg %.2f max %.2f gpu avg %.2f ms",
+                     codec.rawValue, size.width, size.height, t.frames, skipped, t.totalMS / n, t.maxMS, t.gpuTotalMS / n))
+        fflush(stdout)
+        #endif
+    }
+
+    private func begin(width: Int, height: Int) {
         guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return }
         let video = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.hevc,
+            AVVideoCodecKey: codec.videoCodec,
             AVVideoWidthKey: width,
             AVVideoHeightKey: height,
             AVVideoColorPropertiesKey: [
@@ -155,14 +215,20 @@ final class Recorder: @unchecked Sendable {
             }
         }
 
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: nil)
+        // Drawn frames come from the writer's own pool, IOSurface-backed so Metal can draw straight into them.
+        let drawnFrames: [String: Any]? = look == nil ? nil : [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: width,
+            kCVPixelBufferHeightKey as String: height,
+            kCVPixelBufferMetalCompatibilityKey as String: true,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+        ]
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: drawnFrames)
         guard writer.startWriting() else { return }
-        writer.startSession(atSourceTime: time)
         self.writer = writer
         self.videoInput = video
         self.adaptor = adaptor
         size = (width, height)
-        startTime = time
     }
 
     /// Wraps a PCM buffer from the audio engine as a sample buffer on the host clock, the clock video frames use.

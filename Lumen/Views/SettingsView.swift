@@ -149,6 +149,8 @@ struct SettingsView: View {
                     Text("If the sound runs ahead of the picture, add delay until lips and hits line up.")
                 }
 
+                RecordingSettingsSection(settings: settings, mode: capture.activeMode)
+
                 Section("Source") {
                     #if os(macOS)
                     if capture.sources.isEmpty {
@@ -291,7 +293,7 @@ struct SettingsView: View {
         } header: {
             Text("Camera tools")
         } footer: {
-            Text("Peaking, zebras, false colour and the waveform read the camera's signal, before the LUT and picture adjustments. The LUT is for monitoring: screenshots and recordings keep the camera's own picture. LUTs are .cube files with 17, 33 or 65 points.")
+            Text("Peaking, zebras, false colour and the waveform read the camera's signal, before the LUT and picture adjustments. Screenshots keep the camera's own picture; recordings keep the LUT when Record with look is on. LUTs are .cube files with 17, 33 or 65 points.")
         }
     }
 

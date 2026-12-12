@@ -202,6 +202,7 @@ struct ContentView: View {
             askForReview()
         }
         .onChange(of: recorder == nil) { askForReview() }
+        .onChange(of: renderConfig) { recorder?.look?.config = renderConfig }
         .onAppear {
             #if os(iOS)
             external.frames = capture.frames
@@ -519,7 +520,9 @@ struct ContentView: View {
 
     private func startRecording() {
         guard isLive else { return }
-        let r = Recorder(audioFormat: audio.inputFormat)
+        let look = settings.recordWithLook && renderConfig.recorded.changesPicture
+            ? RecordRenderer(config: renderConfig, bars: capture.frames.bars) : nil
+        let r = Recorder(audioFormat: audio.inputFormat, codec: settings.recordingCodec.resolved(), look: look)
         capture.frames.setSink { r.appendVideo($0, time: $1) }
         if r.recordsAudio { audio.setSink { r.appendAudio($0, time: $1) } }
         recorder = r
