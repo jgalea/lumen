@@ -120,14 +120,14 @@ struct ContentView: View {
 
             if controlsVisible || settings.keepControlsVisible {
                 #if os(iOS)
-                ControlsBar(capture: capture, settings: settings, audioLevel: audio.level,
+                ControlsBar(capture: capture, settings: settings, audio: audio,
                             isRecording: recorder != nil, isFrozen: frozen, pip: pip,
                             onSnapshot: snapshot, onRecord: toggleRecording,
                             onFreeze: toggleFreeze, onPictureInPicture: togglePictureInPicture,
                             onSettings: { showSettings = true })
                     .transition(.opacity)
                 #else
-                ControlsBar(capture: capture, settings: settings, audioLevel: audio.level,
+                ControlsBar(capture: capture, settings: settings, audio: audio,
                             isRecording: recorder != nil, isFrozen: frozen, isFloating: floating,
                             onSnapshot: snapshot, onRecord: toggleRecording,
                             onFreeze: toggleFreeze, onFloat: toggleFloat,

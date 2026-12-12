@@ -3,7 +3,7 @@ import SwiftUI
 struct ControlsBar: View {
     let capture: CaptureManager
     @Bindable var settings: DisplaySettings
-    let audioLevel: Float
+    let audio: AudioPassthrough
     let isRecording: Bool
     let isFrozen: Bool
     #if os(iOS)
@@ -126,7 +126,7 @@ struct ControlsBar: View {
                     settings.audioEnabled.toggle()
                 }
                 if settings.audioEnabled && capture.status == .running {
-                    LevelMeter(level: audioLevel)
+                    AudioLevelMeter(audio: audio)
                         .frame(width: 6, height: 26)
                         .accessibilityHidden(true)
                 }
@@ -257,6 +257,15 @@ struct ControlsBar: View {
         }
         .tint(tint)
         .accessibilityLabel(label)
+    }
+}
+
+/// Reads the level itself, so the ten updates a second redraw only the meter and not the bar's menus.
+struct AudioLevelMeter: View {
+    let audio: AudioPassthrough
+
+    var body: some View {
+        LevelMeter(level: audio.level)
     }
 }
 
