@@ -71,7 +71,7 @@ final class SignalTests: XCTestCase {
         for i in 0..<360 { m.offer(black, at: t + Double(i) / 60) }
         XCTAssertFalse(m.noPicture(at: t + 4.5))
         XCTAssertTrue(m.noPicture(at: t + 6.0))
-        let lit = try buffer(luma: 120)
+        let lit = try buffer(luma: 120, lit: (x: 40, y: 12, size: 2, luma: 200))
         m.offer(lit, at: t + 6.0)
         XCTAssertFalse(m.noPicture(at: t + 6.1))
     }
