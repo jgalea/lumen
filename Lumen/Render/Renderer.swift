@@ -74,6 +74,8 @@ struct RenderConfig: Equatable {
     var pan: CGPoint = .zero
     /// Holds the current picture on screen and ignores new frames.
     var frozen = false
+    /// Distance from the bottom edge to the waveform panel; grows with the brightness bar at large text sizes.
+    var waveformInset = WaveformLayout.baseBottomInset
 
     var framing: Framing {
         Framing(aspect: look.aspect.ratio, desqueeze: camera.desqueeze.factor, crop: CGFloat(look.crop), zoom: zoom, pan: pan)
@@ -350,7 +352,7 @@ final class Renderer: NSObject, MTKViewDelegate {
 
             if config.camera.waveform, view.bounds.width > 0 {
                 let scale = view.drawableSize.width / view.bounds.width
-                let panel = WaveformLayout.panel(in: view.bounds.size)
+                let panel = WaveformLayout.panel(in: view.bounds.size, bottomInset: config.waveformInset)
                 encoder.setViewport(MTLViewport(originX: panel.minX * scale, originY: panel.minY * scale,
                                                 width: panel.width * scale, height: panel.height * scale, znear: 0, zfar: 1))
                 var params = waveformParams(for: source)

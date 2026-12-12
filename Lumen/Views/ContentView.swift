@@ -10,6 +10,7 @@ struct ContentView: View {
     @State private var pip: PictureInPicture
     #endif
     @State private var controlsVisible = true
+    @ScaledMetric(relativeTo: .body) private var scaledBarGrowth: CGFloat = 18
     @State private var showSettings = false
     @State private var paywall: ProFeature?
     @State private var toast: String?
@@ -96,7 +97,7 @@ struct ContentView: View {
             }
 
             if isLive, !pictureAway, camera.guides || camera.waveform {
-                CameraOverlay(tools: camera, picture: pictureRect)
+                CameraOverlay(tools: camera, picture: pictureRect, waveformInset: waveformInset)
                     .ignoresSafeArea()
             }
 
@@ -119,14 +120,14 @@ struct ContentView: View {
 
             if controlsVisible || settings.keepControlsVisible {
                 #if os(iOS)
-                ControlsBar(capture: capture, settings: settings, audioLevel: audio.level,
+                ControlsBar(capture: capture, settings: settings, audio: audio,
                             isRecording: recorder != nil, isFrozen: frozen, pip: pip,
                             onSnapshot: snapshot, onRecord: toggleRecording,
                             onFreeze: toggleFreeze, onPictureInPicture: togglePictureInPicture,
                             onSettings: { showSettings = true })
                     .transition(.opacity)
                 #else
-                ControlsBar(capture: capture, settings: settings, audioLevel: audio.level,
+                ControlsBar(capture: capture, settings: settings, audio: audio,
                             isRecording: recorder != nil, isFrozen: frozen, isFloating: floating,
                             onSnapshot: snapshot, onRecord: toggleRecording,
                             onFreeze: toggleFreeze, onFloat: toggleFloat,
@@ -288,8 +289,11 @@ struct ContentView: View {
         look.upscale = wantsUpscale
         return RenderConfig(look: look, camera: camera, luminance: min(settings.luminance, maxLuminance),
                      flipHorizontal: settings.flipHorizontal, flipVertical: settings.flipVertical,
-                     zoom: zoom, pan: pan, frozen: frozen)
+                     zoom: zoom, pan: pan, frozen: frozen, waveformInset: waveformInset)
     }
+
+    /// The brightness bar grows with the text size, so the waveform rises with it.
+    private var waveformInset: CGFloat { WaveformLayout.baseBottomInset + max(0, scaledBarGrowth - 18) }
 
     private var camera: CameraTools { settings.camera.allowed(isPro: store.isPro) }
 

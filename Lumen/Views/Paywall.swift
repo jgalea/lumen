@@ -68,7 +68,11 @@ private struct ProGate: ViewModifier {
                 if badge {
                     content
                         .allowsHitTesting(false)
+                        #if os(iOS)
+                        .overlay(alignment: .top) { ProTag().alignmentGuide(.top) { $0[.bottom] } }
+                        #else
                         .overlay(alignment: .topTrailing) { ProTag().offset(x: 4, y: -2) }
+                        #endif
                 } else {
                     HStack {
                         content.allowsHitTesting(false)

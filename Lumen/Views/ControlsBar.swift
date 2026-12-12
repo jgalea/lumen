@@ -3,7 +3,7 @@ import SwiftUI
 struct ControlsBar: View {
     let capture: CaptureManager
     @Bindable var settings: DisplaySettings
-    let audioLevel: Float
+    let audio: AudioPassthrough
     let isRecording: Bool
     let isFrozen: Bool
     #if os(iOS)
@@ -53,6 +53,15 @@ struct ControlsBar: View {
         .buttonStyle(.borderless)
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
+        #endif
+    }
+
+    /// Pro tags sit above their icons, so the free bar needs headroom for them.
+    private static func tagRoom(isPro: Bool) -> CGFloat {
+        #if os(iOS)
+        isPro ? 10 : 18
+        #else
+        10
         #endif
     }
 
@@ -117,7 +126,7 @@ struct ControlsBar: View {
                     settings.audioEnabled.toggle()
                 }
                 if settings.audioEnabled && capture.status == .running {
-                    LevelMeter(level: audioLevel)
+                    AudioLevelMeter(audio: audio)
                         .frame(width: 6, height: 26)
                         .accessibilityHidden(true)
                 }
@@ -170,7 +179,8 @@ struct ControlsBar: View {
             barButton("slider.horizontal.3", label: "Settings", action: onSettings)
         }
         .padding(.horizontal, folded ? 8 : 16)
-        .padding(.vertical, 10)
+        .padding(.top, Self.tagRoom(isPro: store.isPro))
+        .padding(.bottom, 10)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
@@ -247,6 +257,15 @@ struct ControlsBar: View {
         }
         .tint(tint)
         .accessibilityLabel(label)
+    }
+}
+
+/// Reads the level itself, so the ten updates a second redraw only the meter and not the bar's menus.
+struct AudioLevelMeter: View {
+    let audio: AudioPassthrough
+
+    var body: some View {
+        LevelMeter(level: audio.level)
     }
 }
 

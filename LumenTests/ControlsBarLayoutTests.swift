@@ -12,7 +12,7 @@ final class ControlsBarLayoutTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first { $0.session.role == .windowApplication } as? UIWindowScene)
 
         for (width, isPro) in [320.0, 375, 507, 694, 1024, 1366].flatMap({ [($0, false), ($0, true)] }) {
-            let bar = ControlsBar(capture: capture, settings: settings, audioLevel: 0, isRecording: false, isFrozen: false, pip: pip,
+            let bar = ControlsBar(capture: capture, settings: settings, audio: AudioPassthrough(), isRecording: false, isFrozen: false, pip: pip,
                                   onSnapshot: {}, onRecord: {}, onFreeze: {}, onPictureInPicture: {}, onSettings: {})
             let host = UIHostingController(rootView: bar.background(Color(white: 0.25)).environment(Store(forcePro: isPro)))
             host.overrideUserInterfaceStyle = .dark

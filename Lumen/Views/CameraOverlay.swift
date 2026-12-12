@@ -5,6 +5,7 @@ struct CameraOverlay: View {
     let tools: CameraTools
     /// The whole picture in this view's coordinates, as placed by the renderer.
     let picture: CGRect
+    var waveformInset = WaveformLayout.baseBottomInset
 
     var body: some View {
         GeometryReader { geo in
@@ -13,7 +14,7 @@ struct CameraOverlay: View {
                     Canvas { context, _ in drawGuides(in: &context) }
                 }
                 if tools.waveform {
-                    waveformScale(panel: WaveformLayout.panel(in: geo.size))
+                    waveformScale(panel: WaveformLayout.panel(in: geo.size, bottomInset: waveformInset))
                 }
             }
         }

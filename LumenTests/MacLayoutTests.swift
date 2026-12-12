@@ -10,7 +10,7 @@ final class MacLayoutTests: XCTestCase {
         let capture = CaptureManager()
         let settings = DisplaySettings(defaults: UserDefaults(suiteName: "MacLayoutTests")!)
         for (width, isPro) in [480.0, 640, 960, 1440].flatMap({ [($0, false), ($0, true)] }) {
-            let bar = ControlsBar(capture: capture, settings: settings, audioLevel: 0, isRecording: false, isFrozen: false,
+            let bar = ControlsBar(capture: capture, settings: settings, audio: AudioPassthrough(), isRecording: false, isFrozen: false,
                                   isFloating: false, onSnapshot: {}, onRecord: {}, onFreeze: {}, onFloat: {}, onSettings: {})
             let host = NSHostingController(rootView: bar.environment(Store(forcePro: isPro)))
             let fitting = host.sizeThatFits(in: CGSize(width: width, height: 400))

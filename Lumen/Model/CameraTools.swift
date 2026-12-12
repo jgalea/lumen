@@ -180,10 +180,11 @@ enum WaveformLayout {
     static let columns = 384
     static let levels = 256
 
-    static func panel(in container: CGSize) -> CGRect {
+    /// Clear of the brightness bar and the home indicator, which sit in the bottom 100 pt or so at the default text size.
+    static let baseBottomInset: CGFloat = 116
+
+    static func panel(in container: CGSize, bottomInset: CGFloat = baseBottomInset) -> CGRect {
         let margin: CGFloat = 20
-        // Clear of the brightness bar and the home indicator, which sit in the bottom 100 pt or so.
-        let bottomInset: CGFloat = 116
         let width = min(container.width * 0.32, 420)
         let height = (width * 0.48).rounded()
         return CGRect(x: margin, y: container.height - bottomInset - height, width: width.rounded(), height: height)
