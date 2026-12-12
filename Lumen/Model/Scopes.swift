@@ -38,7 +38,8 @@ enum ScopeLayout {
     static let margin: CGFloat = 20
     static let gap: CGFloat = 12
     static let maxHeight: CGFloat = 200
-    static let minHeight: CGFloat = 44
+    /// Below this a scope can't be read, so it's dropped instead.
+    static let minHeight: CGFloat = 110
 
     static func panels(_ scopes: [Scope], in container: CGSize, insets: ScopeInsets) -> [Scope: CGRect] {
         let wanted = Scope.allCases.filter(scopes.contains)
@@ -52,7 +53,7 @@ enum ScopeLayout {
             // The tallest layout that fits, unless a single-row one is nearly as tall: fewer rows cover less of the picture.
             var best: (h: CGFloat, frames: [(Scope, CGRect)])?
             var tidy: (h: CGFloat, frames: [(Scope, CGRect)])?
-            var h = min(maxHeight, availableHeight, container.height * 0.3)
+            var h = min(maxHeight, availableHeight, max(minHeight, container.height * 0.3))
             while h >= minHeight {
                 if let frames = flow(shown, height: h, width: availableWidth, availableHeight: availableHeight) {
                     if best == nil { best = (h, frames) }

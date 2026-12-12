@@ -289,7 +289,7 @@ fragment float4 waveform_fragment(VOut in [[stage_in]],
 
     float3 traceColor = float3(0.75, 1.0, 0.8);
     float3 rgb = float3(max(line * major, border)) + float3(over, 0, 0) + traceColor * trace;
-    float alpha = saturate(0.6 + max(line * major, border) + trace);
+    float alpha = saturate(0.94 + max(line * major, border) + trace);
     // The target is linear extended sRGB; the graticule and trace are authored in display terms.
     return float4(srgb_to_linear(saturate(rgb)), alpha);
 }
@@ -367,8 +367,8 @@ kernel void histogram_normalize(device uint *bins [[buffer(0)]],
 
 static float scope_backing(float2 uv, thread float &border) {
     float2 edgePx = min(uv, 1 - uv) / max(fwidth(uv), 1e-5);
-    border = min(edgePx.x, edgePx.y) < 1.5 ? 0.35 : 0;
-    return 0.6;
+    border = min(edgePx.x, edgePx.y) < 1.0 ? 0.3 : 0;
+    return 0.94;
 }
 
 fragment float4 vectorscope_fragment(VOut in [[stage_in]],

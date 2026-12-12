@@ -37,6 +37,23 @@ final class TestPatternSource {
         timer = nil
     }
 
+    /// 75% colour bars: white, yellow, cyan, green, magenta, red, blue.
+    static let bars: [(r: CGFloat, g: CGFloat, b: CGFloat)] = [
+        (0.75, 0.75, 0.75), (0.75, 0.75, 0), (0, 0.75, 0.75), (0, 0.75, 0),
+        (0.75, 0, 0.75), (0.75, 0, 0), (0, 0, 0.75),
+    ]
+
+    /// Bars with hard, pixel-aligned edges, so no blended colours land between the targets on a vectorscope.
+    static func drawBars(in ctx: CGContext, width w: Int, height h: Int) {
+        ctx.setShouldAntialias(false)
+        defer { ctx.setShouldAntialias(true) }
+        for (i, c) in bars.enumerated() {
+            let x0 = i * w / bars.count, x1 = (i + 1) * w / bars.count
+            ctx.setFillColor(red: c.r, green: c.g, blue: c.b, alpha: 1)
+            ctx.fill(CGRect(x: x0, y: Int(CGFloat(h) * 0.35), width: x1 - x0, height: h - Int(CGFloat(h) * 0.35)))
+        }
+    }
+
     private func render() {
         guard let pool else { return }
         var out: CVPixelBuffer?
@@ -51,13 +68,7 @@ final class TestPatternSource {
                                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         else { return }
 
-        let bars: [(CGFloat, CGFloat, CGFloat)] = [(0.75, 0.75, 0.75), (0.75, 0.75, 0), (0, 0.75, 0.75), (0, 0.75, 0),
-                                                   (0.75, 0, 0.75), (0.75, 0, 0), (0, 0, 0.75)]
-        let barW = CGFloat(w) / CGFloat(bars.count)
-        for (i, c) in bars.enumerated() {
-            ctx.setFillColor(red: c.0, green: c.1, blue: c.2, alpha: 1)
-            ctx.fill(CGRect(x: CGFloat(i) * barW, y: CGFloat(h) * 0.35, width: barW + 1, height: CGFloat(h) * 0.65))
-        }
+        Self.drawBars(in: ctx, width: w, height: h)
 
         let rampH = CGFloat(h) * 0.15
         for x in 0..<w {
@@ -75,7 +86,7 @@ final class TestPatternSource {
 
         let boxX = (sin(Double(tick) / 40) * 0.5 + 0.5) * Double(w - 40)
         ctx.setFillColor(red: 1, green: 0.4, blue: 0.1, alpha: 1)
-        ctx.fill(CGRect(x: boxX, y: Double(h) * 0.05 + 14, width: 40, height: 40))
+        ctx.fill(CGRect(x: Double(Int(boxX)), y: Double(h) * 0.05 + 14, width: 40, height: 40))
 
         tick += 1
         frames.put(buffer, time: CMClockGetTime(CMClockGetHostTimeClock()))

@@ -284,4 +284,43 @@ final class ScopeGPUTests: XCTestCase {
         commands.waitUntilCompleted()
         XCTAssertEqual(vector().reduce(0, +), total)
     }
+
+    func testTestPatternBarsAreTheVectorscopeTargets() throws {
+        let w = 640, h = 360
+        var bytes = [UInt8](repeating: 0, count: w * h * 4)
+        try bytes.withUnsafeMutableBytes { raw in
+            let ctx = try XCTUnwrap(CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                              space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
+            TestPatternSource.drawBars(in: ctx, width: w, height: h)
+        }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+        let texture = device.makeTexture(descriptor: d)!
+        texture.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: bytes, bytesPerRow: w * 4)
+        // Keep only the bar rows in view: the top of the image is the bars (CGContext rows run bottom-up).
+        let barRows = 0..<Int(Float(h) * 0.65)
+        var seen = Set<[UInt8]>()
+        for y in barRows { for x in 0..<w { let o = (y * w + x) * 4; seen.insert(Array(bytes[o..<o + 3])) } }
+        XCTAssertEqual(seen.count, TestPatternSource.bars.count, "bars have hard edges, no blended colours")
+
+        run(texture)
+        let v = vector()
+        let bandCells = Float(barRows.count) / Float(h)
+        let counted = v.reduce(0, +)
+        XCTAssertEqual(counted, total)
+        let perBar = Float(total) * bandCells / Float(TestPatternSource.bars.count)
+        for (i, bar) in TestPatternSource.bars.enumerated() {
+            let c = ScopeMath.chroma(r: Float(bar.r), g: Float(bar.g), b: Float(bar.b))
+            if i > 0 {
+                let target = ScopeMath.bars75[i - 1]
+                let t = ScopeMath.chroma(r: target.r, g: target.g, b: target.b)
+                XCTAssertEqual(c.cb, t.cb, accuracy: 1e-6, target.name)
+                XCTAssertEqual(c.cr, t.cr, accuracy: 1e-6, target.name)
+            }
+            func code(_ x: CGFloat) -> Float { Float((x * 255).rounded()) / 255 }
+            let stored = ScopeMath.chroma(r: code(bar.r), g: code(bar.g), b: code(bar.b))
+            let cell = ScopeMath.vectorCell(cb: stored.cb, cr: stored.cr)
+            XCTAssertGreaterThan(Float(v[cell.y * ScopeMath.vectorSize + cell.x]), perBar * 0.9, "bar \(i)")
+        }
+    }
 }
