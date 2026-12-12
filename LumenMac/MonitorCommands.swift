@@ -136,6 +136,7 @@ private struct CaptureMenu: View {
         Button(monitor?.isRecording == true ? "Stop Recording" : "Start Recording") { monitor?.actions.record() }
             .keyboardShortcut("r", modifiers: [])
             .disabled(monitor?.isLive != true && monitor?.isRecording != true)
+        Toggle("Record with Look", isOn: $settings.recordWithLook)
         Divider()
         Button(settings.audioEnabled ? "Mute" : "Unmute") { monitor?.actions.mute() }
             .keyboardShortcut("m", modifiers: [])

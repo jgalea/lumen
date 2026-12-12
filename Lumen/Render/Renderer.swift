@@ -286,7 +286,8 @@ final class Renderer: NSObject, MTKViewDelegate {
             shownBuffer = buffer
             if let buffer {
                 // A failed conversion keeps the last good picture on screen rather than flashing black.
-                if let made = makeTextures(from: buffer) {
+                if let made = Self.makeTextures(from: buffer, cache: textureCache) {
+                    lastCVTextures = made.retained
                     lastTexture = made.luma
                     lastChroma = made.chroma
                     lastYUV = made.yuv
@@ -338,7 +339,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         if let tex = sampleSource, let source = lastTexture {
             let d = placement.dest
             encoder.setViewport(MTLViewport(originX: d.minX, originY: d.minY, width: d.width, height: d.height, znear: 0, zfar: 1))
-            var u = uniforms(source: source, placement: placement)
+            var u = Self.uniforms(config: config, lut: lut, falseColorCount: falseColorTable.count, source: source, placement: placement)
             u.yuv = sampleSource === lastTexture ? lastYUV : 0
             encoder.setRenderPipelineState(pipeline)
             encoder.setFragmentTexture(tex, index: 0)
@@ -380,7 +381,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         presented &+= 1
     }
 
-    private func uniforms(source: MTLTexture, placement: Placement) -> Uniforms {
+    static func uniforms(config: RenderConfig, lut: LoadedLUT?, falseColorCount: Int, source: MTLTexture, placement: Placement) -> Uniforms {
         let p = config.look.picture
         let r = config.look.retro
         let lcd = config.look.lcd
@@ -406,7 +407,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         if camera.zebras { u.zebra = min(max(camera.zebraLevel, CameraTools.zebraRange.lowerBound), CameraTools.zebraRange.upperBound) / 100 }
         if camera.falseColor {
             u.falseColor = 1
-            u.falseColorCount = Float(falseColorTable.count)
+            u.falseColorCount = Float(falseColorCount)
         }
         if camera.lut, let lut, lut.version.name == camera.lutName {
             u.lut = Float(lut.size)
@@ -444,7 +445,7 @@ final class Renderer: NSObject, MTKViewDelegate {
 
     // MARK: LUT
 
-    private struct LoadedLUT {
+    struct LoadedLUT {
         let version: LUTStore.Version
         let texture: MTLTexture
         let size: Int
@@ -515,8 +516,10 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     /// Wraps the frame's memory as Metal textures without copying: one BGRA texture, or luma and chroma planes for YUV.
-    private func makeTextures(from buffer: CVPixelBuffer) -> (luma: MTLTexture, chroma: MTLTexture?, yuv: Float)? {
-        guard let cache = textureCache else { return nil }
+    /// `retained` must outlive the GPU's use of the textures.
+    static func makeTextures(from buffer: CVPixelBuffer, cache: CVMetalTextureCache?)
+        -> (luma: MTLTexture, chroma: MTLTexture?, yuv: Float, retained: [CVMetalTexture])? {
+        guard let cache else { return nil }
         CVMetalTextureCacheFlush(cache, 0)
         func plane(_ index: Int, _ format: MTLPixelFormat, _ width: Int, _ height: Int) -> CVMetalTexture? {
             var texture: CVMetalTexture?
@@ -532,17 +535,15 @@ final class Renderer: NSObject, MTKViewDelegate {
                   let luma = CVMetalTextureGetTexture(y),
                   let chroma = CVMetalTextureGetTexture(c)
             else { return nil }
-            lastCVTextures = [y, c]
             let matrix = CVBufferCopyAttachment(buffer, kCVImageBufferYCbCrMatrixKey, nil) as? String
             let is601 = matrix.map { $0 == (kCVImageBufferYCbCrMatrix_ITU_R_601_4 as String) }
                 ?? (CVPixelBufferGetHeight(buffer) <= 576)
-            return (luma, chroma, (is601 ? 3 : 1) + (type == full ? 0 : 1))
+            return (luma, chroma, (is601 ? 3 : 1) + (type == full ? 0 : 1), [y, c])
         }
         guard let t = plane(0, .bgra8Unorm, CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer)),
               let texture = CVMetalTextureGetTexture(t)
         else { return nil }
-        lastCVTextures = [t]
-        return (texture, nil, 0)
+        return (texture, nil, 0, [t])
     }
 
     /// Spatially upscales the whole source to the size it occupies on screen, so the present pass only filters a little.

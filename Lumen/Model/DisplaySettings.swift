@@ -223,6 +223,8 @@ final class DisplaySettings {
         var showStats = false
         var gameMode = false
         var savedLooks: [SavedLook] = []
+        var recordWithLook = true
+        var recordingCodec = RecordingCodec.hevc
 
         init() {}
 
@@ -249,6 +251,8 @@ final class DisplaySettings {
             showStats = (try? c.decodeIfPresent(Bool.self, forKey: .showStats)) ?? d.showStats
             gameMode = (try? c.decodeIfPresent(Bool.self, forKey: .gameMode)) ?? d.gameMode
             savedLooks = (try? c.decodeIfPresent([SavedLook].self, forKey: .savedLooks)) ?? d.savedLooks
+            recordWithLook = (try? c.decodeIfPresent(Bool.self, forKey: .recordWithLook)) ?? d.recordWithLook
+            recordingCodec = (try? c.decodeIfPresent(RecordingCodec.self, forKey: .recordingCodec)) ?? d.recordingCodec
         }
     }
 
@@ -274,6 +278,9 @@ final class DisplaySettings {
     /// Skips upscaling and the audio delay and prefers the quickest capture format, keeping the saved values.
     var gameMode: Bool { didSet { save() } }
     var savedLooks: [SavedLook] { didSet { save() } }
+    /// Recordings draw the picture as the screen shows it, without the camera tools, when the look changes it.
+    var recordWithLook: Bool { didSet { save() } }
+    var recordingCodec: RecordingCodec { didSet { save() } }
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored static let key = "displaySettings.v1"
@@ -293,6 +300,8 @@ final class DisplaySettings {
         showStats = s.showStats
         gameMode = s.gameMode
         savedLooks = s.savedLooks
+        recordWithLook = s.recordWithLook
+        recordingCodec = s.recordingCodec
     }
 
     var allLooks: [SavedLook] { SavedLook.builtIn + savedLooks }
@@ -327,6 +336,8 @@ final class DisplaySettings {
         s.showStats = showStats
         s.gameMode = gameMode
         s.savedLooks = savedLooks
+        s.recordWithLook = recordWithLook
+        s.recordingCodec = recordingCodec
         if let data = try? JSONEncoder().encode(s) { defaults.set(data, forKey: Self.key) }
     }
 }
