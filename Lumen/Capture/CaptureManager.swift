@@ -148,6 +148,15 @@ final class CaptureManager: NSObject {
             stopSession()
             startDemo()
             status = .demo
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "LumenFakeSources") {
+                sources = [("Hagibis", true), ("Elgato HD60", true), ("USB Webcam", true)].map {
+                    CaptureSource(id: $0.0, name: $0.0, modelID: "", isExternal: $0.1, isVirtual: false)
+                }
+                source = sources.first
+                deviceName = source?.name
+            }
+            #endif
             return
         }
         stopDemo()

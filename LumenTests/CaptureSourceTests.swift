@@ -45,3 +45,45 @@ final class CaptureSourceTests: XCTestCase {
     }
     #endif
 }
+
+final class CaptureHotPlugTests: XCTestCase {
+    private func card(_ id: String) -> CaptureSource {
+        CaptureSource(id: id, name: id, modelID: "", isExternal: true, isVirtual: false)
+    }
+
+    func testFirstCardIsPickedOnLaunch() {
+        XCTAssertEqual(CaptureManager.choose(from: [card("A"), card("B")], picked: nil)?.id, "A")
+    }
+
+    func testRememberedCardIsPreferredOnReconnect() {
+        XCTAssertEqual(CaptureManager.choose(from: [card("A"), card("B")], picked: "B", current: "A")?.id, "B")
+        XCTAssertEqual(CaptureManager.choose(from: [card("A")], picked: "B", current: "A")?.id, "A")
+        XCTAssertEqual(CaptureManager.choose(from: [card("A"), card("B")], picked: "B", current: "A")?.id, "B")
+    }
+
+    func testNewCardAppearsWithoutTakingTheShowingOne() {
+        let before = [card("A")]
+        let after = [card("A"), card("B")]
+        XCTAssertEqual(CaptureManager.choose(from: before, picked: nil)?.id, "A")
+        XCTAssertEqual(CaptureManager.choose(from: after, picked: nil, current: "A")?.id, "A")
+    }
+
+    func testUnpluggingTheActiveCardFallsBackToAnother() {
+        XCTAssertEqual(CaptureManager.choose(from: [card("B")], picked: "A", current: "A")?.id, "B")
+    }
+
+    func testUnpluggingTheLastCardLeavesNothing() {
+        XCTAssertNil(CaptureManager.choose(from: [], picked: "A", current: "A"))
+    }
+
+    func testUnpluggingAnInactiveCardKeepsTheActiveOne() {
+        XCTAssertEqual(CaptureManager.choose(from: [card("A")], picked: "A", current: "A")?.id, "A")
+        XCTAssertEqual(CaptureManager.choose(from: [card("A")], picked: nil, current: "A")?.id, "A")
+    }
+
+    func testMenuNeedsMoreThanOneSource() {
+        XCTAssertFalse(SourcePicker.isChoosable([]))
+        XCTAssertFalse(SourcePicker.isChoosable([card("A")]))
+        XCTAssertTrue(SourcePicker.isChoosable([card("A"), card("B")]))
+    }
+}

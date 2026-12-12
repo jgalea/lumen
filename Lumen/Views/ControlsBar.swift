@@ -107,17 +107,7 @@ struct ControlsBar: View {
     private func topBar(showsName: Bool, folded: Bool) -> some View {
         HStack(spacing: folded ? 4 : 12) {
             if showsName {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(capture.deviceName ?? "No capture card")
-                        .font(.headline)
-                    if let mode = capture.activeMode {
-                        Text(mode.label)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .lineLimit(1)
-                .fixedSize()
+                SourcePicker(capture: capture)
             }
             Spacer(minLength: 0)
             HStack(spacing: 2) {

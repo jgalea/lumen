@@ -152,7 +152,6 @@ struct SettingsView: View {
                 RecordingSettingsSection(settings: settings, mode: capture.activeMode)
 
                 Section("Source") {
-                    #if os(macOS)
                     if capture.sources.isEmpty {
                         LabeledContent("Device", value: capture.deviceName ?? "None")
                     } else {
@@ -164,9 +163,6 @@ struct SettingsView: View {
                             ForEach(capture.sources) { Text($0.name).tag(Optional($0)) }
                         }
                     }
-                    #else
-                    LabeledContent("Device", value: capture.deviceName ?? "None")
-                    #endif
                     if !capture.modes.isEmpty {
                         Picker("Format", selection: Binding(
                             get: { capture.activeMode },
