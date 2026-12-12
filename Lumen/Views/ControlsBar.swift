@@ -56,6 +56,15 @@ struct ControlsBar: View {
         #endif
     }
 
+    /// Pro tags sit above their icons, so the free bar needs headroom for them.
+    private static func tagRoom(isPro: Bool) -> CGFloat {
+        #if os(iOS)
+        isPro ? 10 : 18
+        #else
+        10
+        #endif
+    }
+
     #if os(macOS)
     /// Clears the window's close, minimise and zoom buttons.
     private static let topInset: CGFloat = 34
@@ -170,7 +179,8 @@ struct ControlsBar: View {
             barButton("slider.horizontal.3", label: "Settings", action: onSettings)
         }
         .padding(.horizontal, folded ? 8 : 16)
-        .padding(.vertical, 10)
+        .padding(.top, Self.tagRoom(isPro: store.isPro))
+        .padding(.bottom, 10)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
