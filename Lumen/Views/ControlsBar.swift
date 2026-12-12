@@ -328,7 +328,7 @@ struct EmptyStateView: View {
 
 struct NoSignalView: View {
     private let fixes: [(symbol: String, text: String)] = [
-        ("gamecontroller", "PlayStation: turn off HDCP. PS5: Settings > System > HDMI > Enable HDCP. PS4: Settings > System > Enable HDCP."),
+        ("gamecontroller", "If the source has an HDCP setting, turn it off."),
         ("cable.connector", "Check the HDMI cable is pushed in at both ends and the source is on."),
         ("tv", "Some sources need 1080p or lower."),
         ("lock.shield", "Streaming apps such as Netflix block capture."),
