@@ -197,6 +197,8 @@ struct ControlsBar: View {
             gatedToggle("Zebras", systemImage: "line.diagonal", .zebras, isOn: $settings.camera.zebras)
             gatedToggle("False Colour", systemImage: "paintpalette", .falseColor, isOn: $settings.camera.falseColor)
             gatedToggle("Waveform", systemImage: "waveform.path.ecg", .waveform, isOn: $settings.camera.waveform)
+            gatedToggle("Vectorscope", systemImage: "target", .vectorscope, isOn: $settings.camera.vectorscope)
+            gatedToggle("Histogram", systemImage: "chart.bar", .histogram, isOn: $settings.camera.histogram)
             gatedToggle("Frame Guides", systemImage: "rectangle.dashed", .frameGuides, isOn: $settings.camera.guides)
             if store.isPro {
                 Picker(selection: $settings.camera.desqueeze) {

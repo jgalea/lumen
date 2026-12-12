@@ -12,6 +12,8 @@ enum ProFeature: String, CaseIterable, Identifiable {
     case zebras = "Zebras at an exposure level you set"
     case falseColor = "False colour exposure map"
     case waveform = "Luma waveform"
+    case vectorscope = "Vectorscope with skin-tone line"
+    case histogram = "RGB histogram with clipping markers"
     case frameGuides = "Frame lines, centre cross, thirds and safe areas"
     case desqueeze = "Anamorphic de-squeeze"
     case luts = "3D LUTs from .cube files"
@@ -44,6 +46,8 @@ enum ProFeature: String, CaseIterable, Identifiable {
         case "zebras": .zebras
         case "falsecolor": .falseColor
         case "waveform": .waveform
+        case "vectorscope": .vectorscope
+        case "histogram": .histogram
         case "guides": .frameGuides
         case "desqueeze": .desqueeze
         case "lut": .luts
@@ -73,6 +77,8 @@ extension CameraTools {
         tools.zebras = false
         tools.falseColor = false
         tools.waveform = false
+        tools.vectorscope = false
+        tools.histogram = false
         tools.guides = false
         tools.desqueeze = .off
         tools.lut = false

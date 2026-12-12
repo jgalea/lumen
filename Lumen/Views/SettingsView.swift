@@ -258,6 +258,10 @@ struct SettingsView: View {
             }
             Toggle("Waveform", isOn: camera(\.waveform))
                 .proGated(.waveform) { settings.camera.waveform = true }
+            Toggle("Vectorscope", isOn: camera(\.vectorscope))
+                .proGated(.vectorscope) { settings.camera.vectorscope = true }
+            Toggle("RGB histogram", isOn: camera(\.histogram))
+                .proGated(.histogram) { settings.camera.histogram = true }
             Toggle("Frame guides", isOn: camera(\.guides))
                 .proGated(.frameGuides) { settings.camera.guides = true }
             if camera.guides {
@@ -293,7 +297,7 @@ struct SettingsView: View {
         } header: {
             Text("Camera tools")
         } footer: {
-            Text("Peaking, zebras, false colour and the waveform read the camera's signal, before the LUT and picture adjustments. Screenshots keep the camera's own picture; recordings keep the LUT when Record with look is on. LUTs are .cube files with 17, 33 or 65 points.")
+            Text("Peaking, zebras, false colour and the scopes read the camera's signal, before the LUT and picture adjustments. Screenshots keep the camera's own picture; recordings keep the LUT when Record with look is on. LUTs are .cube files with 17, 33 or 65 points.")
         }
     }
 

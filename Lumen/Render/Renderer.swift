@@ -74,8 +74,8 @@ struct RenderConfig: Equatable {
     var pan: CGPoint = .zero
     /// Holds the current picture on screen and ignores new frames.
     var frozen = false
-    /// Distance from the bottom edge to the waveform panel; grows with the brightness bar at large text sizes.
-    var waveformInset = WaveformLayout.baseBottomInset
+    /// Controls the scopes keep clear of, which grow with the text size.
+    var scopeInsets = ScopeInsets()
 
     var framing: Framing {
         Framing(aspect: look.aspect.ratio, desqueeze: camera.desqueeze.factor, crop: CGFloat(look.crop), zoom: zoom, pan: pan)
@@ -109,6 +109,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     private let waveformKernel: MTLComputePipelineState
     private let waveformBins: MTLBuffer
     private var waveformGeneration: UInt64 = .max
+    private let scopes: ScopeRenderer?
     private let falseColorTable = FalseColor.shaderTable
     private let identityLUT: MTLTexture
     private var lut: LoadedLUT?
@@ -199,6 +200,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         self.waveformPipeline = waveformPipeline
         self.waveformKernel = waveformKernel
         waveformBins = bins
+        scopes = ScopeRenderer(device: device, library: library, pixelFormat: .rgba16Float)
         identityLUT = identity
 
         func sampler(_ filter: MTLSamplerMinMagFilter) -> MTLSamplerState? {
@@ -334,6 +336,10 @@ final class Renderer: NSObject, MTKViewDelegate {
             waveformGeneration = lastGeneration
             encodeWaveform(source, commands: commands)
         }
+        if let source = lastTexture {
+            scopes?.accumulate(source: source, chroma: lastChroma, yuv: lastYUV, generation: lastGeneration,
+                               vectorscope: config.camera.vectorscope, histogram: config.camera.histogram, commands: commands)
+        }
 
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
         if let tex = sampleSource, let source = lastTexture {
@@ -351,16 +357,19 @@ final class Renderer: NSObject, MTKViewDelegate {
             falseColorTable.withUnsafeBytes { encoder.setFragmentBytes($0.baseAddress!, length: $0.count, index: 1) }
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
 
-            if config.camera.waveform, view.bounds.width > 0 {
+            if view.bounds.width > 0, !config.camera.activeScopes.isEmpty {
                 let scale = view.drawableSize.width / view.bounds.width
-                let panel = WaveformLayout.panel(in: view.bounds.size, bottomInset: config.waveformInset)
-                encoder.setViewport(MTLViewport(originX: panel.minX * scale, originY: panel.minY * scale,
-                                                width: panel.width * scale, height: panel.height * scale, znear: 0, zfar: 1))
-                var params = waveformParams(for: source)
-                encoder.setRenderPipelineState(waveformPipeline)
-                encoder.setFragmentBuffer(waveformBins, offset: 0, index: 0)
-                encoder.setFragmentBytes(&params, length: MemoryLayout<WaveformParams>.stride, index: 1)
-                encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+                let panels = ScopeLayout.panels(config.camera.activeScopes, in: view.bounds.size, insets: config.scopeInsets)
+                scopes?.draw(panels, yuv: lastYUV, scale: scale, encoder: encoder)
+                if let panel = panels[.waveform] {
+                    encoder.setViewport(MTLViewport(originX: panel.minX * scale, originY: panel.minY * scale,
+                                                    width: panel.width * scale, height: panel.height * scale, znear: 0, zfar: 1))
+                    var params = waveformParams(for: source)
+                    encoder.setRenderPipelineState(waveformPipeline)
+                    encoder.setFragmentBuffer(waveformBins, offset: 0, index: 0)
+                    encoder.setFragmentBytes(&params, length: MemoryLayout<WaveformParams>.stride, index: 1)
+                    encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+                }
             }
         }
         encoder.endEncoding()

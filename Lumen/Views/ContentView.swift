@@ -10,7 +10,6 @@ struct ContentView: View {
     @State private var pip: PictureInPicture
     #endif
     @State private var controlsVisible = true
-    @ScaledMetric(relativeTo: .body) private var scaledBarGrowth: CGFloat = 18
     @State private var showSettings = false
     @State private var paywall: ProFeature?
     @State private var toast: String?
@@ -96,8 +95,8 @@ struct ContentView: View {
                     .opacity(pictureAway ? 0 : 1)
             }
 
-            if isLive, !pictureAway, camera.guides || camera.waveform {
-                CameraOverlay(tools: camera, picture: pictureRect, waveformInset: waveformInset)
+            if isLive, !pictureAway, camera.guides || !camera.activeScopes.isEmpty {
+                CameraOverlay(tools: camera, picture: pictureRect, insets: scopeInsets)
                     .ignoresSafeArea()
             }
 
@@ -285,16 +284,23 @@ struct ContentView: View {
     private var wantsUpscale: Bool { settings.look.upscale && !settings.gameMode }
     private var effectiveAudioDelay: Float { settings.gameMode ? 0 : settings.audioDelay }
 
+    @ScaledMetric(relativeTo: .title3) private var barIcon: CGFloat = 44
+    /// The brightness bar's icon, which sets that bar's height as the text size grows.
+    @ScaledMetric(relativeTo: .body) private var brightnessIcon: CGFloat = 18
+    @Environment(\.dynamicTypeSize) private var dynamicType
+
+    private var scopeInsets: ScopeInsets {
+        ScopeInsets(barGrowth: barIcon - 44, brightnessGrowth: brightnessIcon - 18, accessibilitySize: dynamicType.isAccessibilitySize)
+    }
+
     private var renderConfig: RenderConfig {
         var look = settings.look.allowed(isPro: store.isPro)
         look.upscale = wantsUpscale
         return RenderConfig(look: look, camera: camera, luminance: min(settings.luminance, maxLuminance),
                      flipHorizontal: settings.flipHorizontal, flipVertical: settings.flipVertical,
-                     zoom: zoom, pan: pan, frozen: frozen, waveformInset: waveformInset)
+                     zoom: zoom, pan: pan, frozen: frozen,
+                     scopeInsets: scopeInsets)
     }
-
-    /// The brightness bar grows with the text size, so the waveform rises with it.
-    private var waveformInset: CGFloat { WaveformLayout.baseBottomInset + max(0, scaledBarGrowth - 18) }
 
     private var camera: CameraTools { settings.camera.allowed(isPro: store.isPro) }
 
@@ -719,6 +725,8 @@ struct ContentView: View {
             case "zebras": settings.camera.zebras = true; settings.camera.zebraLevel = 72
             case "falsecolor": settings.camera.falseColor = true
             case "waveform": settings.camera.waveform = true
+            case "vectorscope": settings.camera.vectorscope = true
+            case "histogram": settings.camera.histogram = true
             case "guides": settings.camera.guides = true; settings.camera.safeAreas = true
             case "desqueeze": settings.camera.desqueeze = .x200
             case "lut":

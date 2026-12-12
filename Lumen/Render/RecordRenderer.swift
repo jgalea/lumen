@@ -6,7 +6,7 @@ import os
 
 extension RenderConfig {
     /// What a recording keeps of the screen: the look, the LUT, de-squeeze and mirroring. Peaking, zebras, false colour,
-    /// the waveform and frame guides are monitoring aids, and like the zoom and screen brightness they stay on screen.
+    /// the scopes and frame guides are monitoring aids, and like the zoom and screen brightness they stay on screen.
     var recorded: RenderConfig {
         var c = self
         c.camera = camera.cleanFeed
