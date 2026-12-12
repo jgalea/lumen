@@ -119,6 +119,8 @@ final class CameraToolsTests: XCTestCase {
         s.camera.peakingColor = .yellow
         s.camera.zebraLevel = 85
         s.camera.waveform = true
+        s.camera.vectorscope = true
+        s.camera.histogram = true
         s.camera.desqueeze = .x180
         s.camera.lutName = "Rec709.cube"
         s.camera.lut = true
@@ -185,12 +187,14 @@ final class CameraToolsTests: XCTestCase {
         tools.zebras = true
         tools.falseColor = true
         tools.waveform = true
+        tools.vectorscope = true
+        tools.histogram = true
         tools.guides = true
         tools.desqueeze = .x200
         tools.lut = true
         tools.lutName = "a.cube"
         let clean = tools.cleanFeed
-        XCTAssertFalse(clean.peaking || clean.zebras || clean.falseColor || clean.waveform || clean.guides)
+        XCTAssertFalse(clean.peaking || clean.zebras || clean.falseColor || clean.waveform || clean.vectorscope || clean.histogram || clean.guides)
         XCTAssertEqual(clean.desqueeze, .x200)
         XCTAssertTrue(clean.lut)
         XCTAssertEqual(clean.lutName, "a.cube")
@@ -214,14 +218,7 @@ final class CameraToolsTests: XCTestCase {
         XCTAssertEqual(CameraOverlay.frame(for: .r1x1, in: picture).size, CGSize(width: 1080, height: 1080))
     }
 
-    func testWaveformPanelStaysInTheBottomLeftCorner() {
-        for size in [CGSize(width: 1376, height: 1032), CGSize(width: 1032, height: 1376), CGSize(width: 320, height: 700)] {
-            let panel = WaveformLayout.panel(in: size)
-            XCTAssertGreaterThan(panel.minX, 0)
-            XCTAssertLessThan(panel.maxX, size.width / 2)
-            XCTAssertLessThan(panel.maxY, size.height)
-            XCTAssertGreaterThan(panel.minY, size.height / 2)
-        }
+    func testWaveformScaleSpansTheSignalRange() {
         XCTAssertEqual(WaveformLayout.position(of: WaveformLayout.range.lowerBound), 0)
         XCTAssertEqual(WaveformLayout.position(of: WaveformLayout.range.upperBound), 1)
         XCTAssertLessThan(WaveformLayout.position(of: 1), 1)

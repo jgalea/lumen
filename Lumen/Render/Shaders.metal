@@ -293,3 +293,162 @@ fragment float4 waveform_fragment(VOut in [[stage_in]],
     // The target is linear extended sRGB; the graticule and trace are authored in display terms.
     return float4(srgb_to_linear(saturate(rgb)), alpha);
 }
+
+
+struct ScopeParams {
+    uint samplesX;
+    uint samplesY;
+    float yuv;
+    uint vectorSize;
+    float vectorExtent;
+    float labelStrip;
+    float scale;
+};
+
+static float2 scope_uv(uint2 gid, constant ScopeParams &p) {
+    return (float2(gid) + 0.5) / float2(p.samplesX, p.samplesY);
+}
+
+// Counts each sampled pixel into the vectorscope grid by its Rec.709 Cb and Cr, with Cr rising up the grid.
+kernel void vectorscope_accumulate(texture2d<float> tex [[texture(0)]],
+                                   texture2d<float> chroma [[texture(1)]],
+                                   device atomic_uint *bins [[buffer(0)]],
+                                   constant ScopeParams &p [[buffer(1)]],
+                                   uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= p.samplesX || gid.y >= p.samplesY) { return; }
+    constexpr sampler smp(filter::nearest, address::clamp_to_edge);
+    float3 c = fetch(tex, chroma, smp, scope_uv(gid, p), p.yuv);
+    float y = dot(c, float3(0.2126, 0.7152, 0.0722));
+    float cb = (c.b - y) / 1.8556;
+    float cr = (c.r - y) / 1.5748;
+    int n = int(p.vectorSize);
+    int x = clamp(int((cb / (2 * p.vectorExtent) + 0.5) * float(n)), 0, n - 1);
+    int up = clamp(int((cr / (2 * p.vectorExtent) + 0.5) * float(n)), 0, n - 1);
+    atomic_fetch_add_explicit(&bins[(n - 1 - up) * n + x], 1, memory_order_relaxed);
+}
+
+// Counts each sampled pixel into 256 bins for luma, red, green and blue (in that order), 0 to 100% of the signal's range.
+kernel void histogram_accumulate(texture2d<float> tex [[texture(0)]],
+                                 texture2d<float> chroma [[texture(1)]],
+                                 device atomic_uint *bins [[buffer(0)]],
+                                 constant ScopeParams &p [[buffer(1)]],
+                                 uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= p.samplesX || gid.y >= p.samplesY) { return; }
+    constexpr sampler smp(filter::nearest, address::clamp_to_edge);
+    float2 uv = scope_uv(gid, p);
+    float3 c = fetch(tex, chroma, smp, uv, p.yuv);
+    float4 v = float4(signal_luma(tex, smp, uv, p.yuv), c);
+    for (uint ch = 0; ch < 4; ch++) {
+        uint bin = uint(clamp(rint(v[ch] * 255.0), 0.0, 255.0));
+        atomic_fetch_add_explicit(&bins[ch * 256 + bin], 1, memory_order_relaxed);
+    }
+}
+
+// Finds the tallest bin that isn't the clipped end of a channel, which the histogram is scaled to.
+kernel void histogram_normalize(device uint *bins [[buffer(0)]],
+                                uint tid [[thread_position_in_threadgroup]],
+                                uint lane [[thread_index_in_simdgroup]],
+                                uint simdIndex [[simdgroup_index_in_threadgroup]],
+                                uint simdCount [[simdgroups_per_threadgroup]]) {
+    threadgroup uint partial[32];
+    uint m = 0;
+    if (tid > 0 && tid < 255) {
+        for (uint ch = 0; ch < 4; ch++) { m = max(m, bins[ch * 256 + tid]); }
+    }
+    m = simd_max(m);
+    if (lane == 0) { partial[simdIndex] = m; }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (tid == 0) {
+        uint all = 0;
+        for (uint i = 0; i < simdCount; i++) { all = max(all, partial[i]); }
+        bins[1024] = all;
+    }
+}
+
+static float scope_backing(float2 uv, thread float &border) {
+    float2 edgePx = min(uv, 1 - uv) / max(fwidth(uv), 1e-5);
+    border = min(edgePx.x, edgePx.y) < 1.5 ? 0.35 : 0;
+    return 0.6;
+}
+
+fragment float4 vectorscope_fragment(VOut in [[stage_in]],
+                                     const device uint *bins [[buffer(0)]],
+                                     constant ScopeParams &p [[buffer(1)]]) {
+    float2 uv = in.uv;
+    int n = int(p.vectorSize);
+    // Each cell spreads into its neighbours, so a point reads as a soft dot rather than a one-cell speck.
+    int2 centre = clamp(int2(uv * float(n)), int2(0), int2(n - 1));
+    float count = 0;
+    for (int dy = -3; dy <= 3; dy++) {
+        for (int dx = -3; dx <= 3; dx++) {
+            int2 cell = centre + int2(dx, dy);
+            if (any(cell < 0) || any(cell >= n)) { continue; }
+            count += exp(-float(dx * dx + dy * dy) / 3.0) * float(bins[cell.y * n + cell.x]);
+        }
+    }
+    float reference = float(p.samplesX * p.samplesY) * 0.0003;
+    float trace = saturate(pow(count / reference, 0.45));
+
+    float border;
+    float backing = scope_backing(uv, border);
+    float3 rgb = float3(border) + float3(0.75, 1.0, 0.8) * trace;
+    return float4(srgb_to_linear(saturate(rgb)), saturate(backing + border + trace));
+}
+
+fragment float4 histogram_fragment(VOut in [[stage_in]],
+                                   const device uint *bins [[buffer(0)]],
+                                   constant ScopeParams &p [[buffer(1)]]) {
+    float2 uv = in.uv;
+    float2 px = uv / max(fwidth(uv), 1e-5);
+    float2 size = 1.0 / max(fwidth(uv), 1e-5);
+    float plotTop = 1 - p.labelStrip;
+    float2 plot = float2(uv.x, saturate(uv.y / plotTop));
+    float height = 1 - plot.y;
+    float rowPx = plotTop * size.y;
+    uint bin = min(uint(uv.x * 256.0), 255u);
+
+    float total = float(p.samplesX * p.samplesY);
+    float reference = max(float(bins[1024]), total / 96.0);
+    float3 fill = float3(0);
+    float lumaFill = 0;
+    float lumaEdge = 0;
+    if (uv.y < plotTop) {
+        const float3 colors[3] = { float3(1.0, 0.25, 0.25), float3(0.3, 1.0, 0.35), float3(0.35, 0.55, 1.0) };
+        for (uint ch = 0; ch < 4; ch++) {
+            float level = saturate(sqrt(float(bins[ch * 256 + bin]) / reference));
+            if (ch == 0) {
+                lumaFill = height <= level ? 0.22 : 0;
+                lumaEdge = abs(height - level) * rowPx < 1.0 && level > 0.004 ? 0.9 : 0;
+            } else if (height <= level) {
+                fill += colors[ch - 1] * 0.5;
+            }
+        }
+    }
+
+    // Graticule at 0, 25, 50, 75 and 100%; the ends are the picture's clipping points.
+    float gridPx = abs(uv.x * 4 - round(uv.x * 4)) / 4 * size.x;
+    float grid = (uv.y < plotTop && gridPx < 0.75) ? 0.16 : 0;
+
+    float border;
+    float backing = scope_backing(uv, border);
+    float strip = (uv.y >= plotTop && abs(uv.y - plotTop) * size.y < 0.75) ? 0.18 : 0;
+
+    // Clipping markers in the top corners, red when 0.5% or more of the picture sits at that end of any channel.
+    float lowCount = 0, highCount = 0;
+    for (uint ch = 0; ch < 4; ch++) {
+        lowCount = max(lowCount, float(bins[ch * 256]));
+        highCount = max(highCount, float(bins[ch * 256 + 255]));
+    }
+    float s = 9 * p.scale;
+    float2 corner = float2(min(px.x, size.x - px.x), px.y);
+    float marker = (corner.x + corner.y) < s ? 1 : 0;
+    bool right = px.x > size.x * 0.5;
+    bool clipped = (right ? highCount : lowCount) >= total * 0.005;
+    float3 markerColor = clipped ? float3(1.0, 0.2, 0.15) : float3(0.3);
+
+    float3 rgb = float3(max(max(grid, strip), border)) + fill + float3(lumaFill) + float3(lumaEdge);
+    float alpha = saturate(backing + border + grid + max(max(fill.x, fill.y), fill.z) + lumaFill + lumaEdge);
+    rgb = mix(rgb, markerColor, marker);
+    alpha = mix(alpha, 1, marker);
+    return float4(srgb_to_linear(saturate(rgb)), alpha);
+}

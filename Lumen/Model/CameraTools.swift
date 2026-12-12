@@ -83,6 +83,8 @@ struct CameraTools: Codable, Equatable {
     var zebraLevel: Float = 95
     var falseColor = false
     var waveform = false
+    var vectorscope = false
+    var histogram = false
     var guides = false
     var frameLine = FrameLine.r239
     var centreCross = true
@@ -110,6 +112,8 @@ struct CameraTools: Codable, Equatable {
         c.zebras = false
         c.falseColor = false
         c.waveform = false
+        c.vectorscope = false
+        c.histogram = false
         c.guides = false
         return c
     }
@@ -126,6 +130,8 @@ extension CameraTools {
         zebraLevel = (try? c.decodeIfPresent(Float.self, forKey: .zebraLevel)) ?? d.zebraLevel
         falseColor = (try? c.decodeIfPresent(Bool.self, forKey: .falseColor)) ?? d.falseColor
         waveform = (try? c.decodeIfPresent(Bool.self, forKey: .waveform)) ?? d.waveform
+        vectorscope = (try? c.decodeIfPresent(Bool.self, forKey: .vectorscope)) ?? d.vectorscope
+        histogram = (try? c.decodeIfPresent(Bool.self, forKey: .histogram)) ?? d.histogram
         guides = (try? c.decodeIfPresent(Bool.self, forKey: .guides)) ?? d.guides
         frameLine = (try? c.decodeIfPresent(FrameLine.self, forKey: .frameLine)) ?? d.frameLine
         centreCross = (try? c.decodeIfPresent(Bool.self, forKey: .centreCross)) ?? d.centreCross
@@ -174,23 +180,27 @@ enum FalseColor {
     }
 }
 
-/// Where the waveform panel sits on screen, in points, and the signal range its height covers.
+/// Signal range the waveform's height covers, and the grid its trace is counted on.
 enum WaveformLayout {
     static let range: ClosedRange<Float> = -0.05...1.09
     static let columns = 384
     static let levels = 256
 
-    static func panel(in container: CGSize) -> CGRect {
-        let margin: CGFloat = 20
-        // Clear of the brightness bar and the home indicator, which sit in the bottom 100 pt or so.
-        let bottomInset: CGFloat = 116
-        let width = min(container.width * 0.32, 420)
-        let height = (width * 0.48).rounded()
-        return CGRect(x: margin, y: container.height - bottomInset - height, width: width.rounded(), height: height)
-    }
-
     /// Height of an IRE fraction within the panel, from 0 at the bottom to 1 at the top.
     static func position(of value: Float) -> CGFloat {
         CGFloat((value - range.lowerBound) / (range.upperBound - range.lowerBound))
+    }
+}
+
+extension CameraTools {
+    /// The scopes switched on, in the order they sit along the bottom of the picture.
+    var activeScopes: [Scope] { Scope.allCases.filter { isOn($0) } }
+
+    func isOn(_ scope: Scope) -> Bool {
+        switch scope {
+        case .waveform: waveform
+        case .vectorscope: vectorscope
+        case .histogram: histogram
+        }
     }
 }

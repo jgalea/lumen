@@ -60,7 +60,7 @@ final class ProGateTests: XCTestCase {
             XCTAssertEqual(ProFeature.required(forPreset: preset), .looks, preset)
         }
         XCTAssertEqual(ProFeature.required(forPreset: "pip"), .pictureInPicture)
-        let camera: [String: ProFeature] = ["peaking": .focusPeaking, "zebras": .zebras, "falsecolor": .falseColor, "waveform": .waveform,
+        let camera: [String: ProFeature] = ["peaking": .focusPeaking, "zebras": .zebras, "falsecolor": .falseColor, "waveform": .waveform, "vectorscope": .vectorscope, "histogram": .histogram,
                                             "guides": .frameGuides, "desqueeze": .desqueeze, "lut": .luts]
         for (preset, feature) in camera {
             XCTAssertEqual(ProFeature.required(forPreset: preset), feature, preset)
@@ -78,6 +78,8 @@ final class ProGateTests: XCTestCase {
         s.camera.zebras = true
         s.camera.falseColor = true
         s.camera.waveform = true
+        s.camera.vectorscope = true
+        s.camera.histogram = true
         s.camera.guides = true
         s.camera.frameLine = .r185
         s.camera.desqueeze = .x150
@@ -90,6 +92,8 @@ final class ProGateTests: XCTestCase {
         XCTAssertFalse(free.zebras)
         XCTAssertFalse(free.falseColor)
         XCTAssertFalse(free.waveform)
+        XCTAssertFalse(free.vectorscope)
+        XCTAssertFalse(free.histogram)
         XCTAssertFalse(free.guides)
         XCTAssertEqual(free.desqueeze, .off)
         XCTAssertFalse(free.lut)
@@ -106,7 +110,7 @@ final class ProGateTests: XCTestCase {
 
     func testPaywallLinesAreDistinct() {
         let lines = ProFeature.allCases.map(\.rawValue)
-        XCTAssertEqual(lines.count, 13)
+        XCTAssertEqual(lines.count, 15)
         XCTAssertEqual(Set(lines).count, lines.count)
     }
 }

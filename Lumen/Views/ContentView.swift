@@ -95,8 +95,8 @@ struct ContentView: View {
                     .opacity(pictureAway ? 0 : 1)
             }
 
-            if isLive, !pictureAway, camera.guides || camera.waveform {
-                CameraOverlay(tools: camera, picture: pictureRect)
+            if isLive, !pictureAway, camera.guides || !camera.activeScopes.isEmpty {
+                CameraOverlay(tools: camera, picture: pictureRect, insets: scopeInsets)
                     .ignoresSafeArea()
             }
 
@@ -283,12 +283,18 @@ struct ContentView: View {
     private var wantsUpscale: Bool { settings.look.upscale && !settings.gameMode }
     private var effectiveAudioDelay: Float { settings.gameMode ? 0 : settings.audioDelay }
 
+    @ScaledMetric(relativeTo: .title3) private var barIcon: CGFloat = 44
+    @Environment(\.dynamicTypeSize) private var dynamicType
+
+    private var scopeInsets: ScopeInsets { ScopeInsets(barGrowth: barIcon - 44, accessibilitySize: dynamicType.isAccessibilitySize) }
+
     private var renderConfig: RenderConfig {
         var look = settings.look.allowed(isPro: store.isPro)
         look.upscale = wantsUpscale
         return RenderConfig(look: look, camera: camera, luminance: min(settings.luminance, maxLuminance),
                      flipHorizontal: settings.flipHorizontal, flipVertical: settings.flipVertical,
-                     zoom: zoom, pan: pan, frozen: frozen)
+                     zoom: zoom, pan: pan, frozen: frozen,
+                     scopeInsets: scopeInsets)
     }
 
     private var camera: CameraTools { settings.camera.allowed(isPro: store.isPro) }
@@ -712,6 +718,8 @@ struct ContentView: View {
             case "zebras": settings.camera.zebras = true; settings.camera.zebraLevel = 72
             case "falsecolor": settings.camera.falseColor = true
             case "waveform": settings.camera.waveform = true
+            case "vectorscope": settings.camera.vectorscope = true
+            case "histogram": settings.camera.histogram = true
             case "guides": settings.camera.guides = true; settings.camera.safeAreas = true
             case "desqueeze": settings.camera.desqueeze = .x200
             case "lut":
